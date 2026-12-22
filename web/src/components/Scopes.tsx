@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { evaluateLutPoint, type ImageDataLike, type Lut3D } from 'lut-match-core';
+import { CloseIcon } from './Icons';
 
 export type ScopeMode = 'vectorscope' | 'waveform' | 'parade';
 
@@ -9,6 +10,7 @@ interface ScopesProps {
   comparingOriginal: boolean;
   mode: ScopeMode;
   onModeChange: (mode: ScopeMode) => void;
+  onClose: () => void;
 }
 
 const SAMPLE_W = 160;
@@ -62,10 +64,9 @@ function drawVectorscope(
 
   const cx = w * 0.5;
   const cy = h * 0.5;
-  const radius = Math.min(w, h) * 0.43;
+  const radius = Math.min(w, h) * 0.41;
 
-  // Graticule rings
-  ctx.strokeStyle = 'rgba(156, 163, 175, 0.16)';
+  ctx.strokeStyle = 'rgba(180, 188, 200, 0.22)';
   ctx.lineWidth = 1;
   for (const frac of [0.25, 0.5, 0.75, 1.0]) {
     ctx.beginPath();
@@ -79,9 +80,8 @@ function drawVectorscope(
   ctx.lineTo(cx, cy + radius);
   ctx.stroke();
 
-  // Skin-tone I-line reticle (~123 deg in Cb/Cr plane)
   const iRad = (123 * Math.PI) / 180;
-  ctx.strokeStyle = 'rgba(217, 176, 134, 0.55)';
+  ctx.strokeStyle = 'rgba(232, 186, 138, 0.75)';
   ctx.setLineDash([3, 3]);
   ctx.beginPath();
   ctx.moveTo(cx, cy);
@@ -89,7 +89,6 @@ function drawVectorscope(
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // Primary target dots (R, Yl, G, Cy, B, Mg)
   const targets: [number, number, number, string][] = [
     [1, 0, 0, 'R'],
     [1, 1, 0, 'Yl'],
@@ -98,18 +97,18 @@ function drawVectorscope(
     [0, 0, 1, 'B'],
     [1, 0, 1, 'Mg'],
   ];
-  ctx.font = '9px ui-monospace, monospace';
-  ctx.fillStyle = 'rgba(156, 163, 175, 0.55)';
+  ctx.font = '600 10.5px ui-monospace, monospace';
+  ctx.fillStyle = 'rgba(209, 213, 219, 0.85)';
+  ctx.strokeStyle = 'rgba(209, 213, 219, 0.55)';
   for (const [tr, tg, tb, label] of targets) {
     const cb = -0.168736 * tr - 0.331264 * tg + 0.5 * tb;
     const cr = 0.5 * tr - 0.418688 * tg - 0.081312 * tb;
-    const px = cx + cb * 2 * radius * 0.88;
-    const py = cy - cr * 2 * radius * 0.88;
+    const px = cx + cb * 2 * radius * 0.86;
+    const py = cy - cr * 2 * radius * 0.86;
     ctx.strokeRect(px - 3, py - 3, 6, 6);
-    ctx.fillText(label, px + 5, py + 3);
+    ctx.fillText(label, px + 5, py + 3.5);
   }
 
-  // Plot pixel chroma cloud
   const img = ctx.getImageData(0, 0, w, h);
   const buf = img.data;
   const total = SAMPLE_W * SAMPLE_H;
@@ -120,24 +119,17 @@ function drawVectorscope(
     const b = pixels[p + 2]!;
     const cb = -0.168736 * r - 0.331264 * g + 0.5 * b;
     const cr = 0.5 * r - 0.418688 * g - 0.081312 * b;
-    const px = Math.round(cx + cb * 2 * radius * 0.88);
-    const py = Math.round(cy - cr * 2 * radius * 0.88);
+    const px = Math.round(cx + cb * 2 * radius * 0.86);
+    const py = Math.round(cy - cr * 2 * radius * 0.86);
     if (px >= 1 && px < w - 1 && py >= 1 && py < h - 1) {
-      const addR = Math.round(48 + r * 110);
-      const addG = Math.round(48 + g * 110);
-      const addB = Math.round(48 + b * 110);
-      for (const [ox, oy] of [
-        [0, 0],
-        [1, 0],
-        [0, 1],
-      ] as const) {
-        const idx = ((py + oy) * w + (px + ox)) * 4;
-        const scale = ox === 0 && oy === 0 ? 1 : 0.45;
-        buf[idx] = Math.min(255, buf[idx]! + Math.round(addR * scale));
-        buf[idx + 1] = Math.min(255, buf[idx + 1]! + Math.round(addG * scale));
-        buf[idx + 2] = Math.min(255, buf[idx + 2]! + Math.round(addB * scale));
-        buf[idx + 3] = 255;
-      }
+      const addR = Math.round(12 + r * 32);
+      const addG = Math.round(12 + g * 32);
+      const addB = Math.round(12 + b * 32);
+      const idx = (py * w + px) * 4;
+      buf[idx] = Math.min(255, buf[idx]! + addR);
+      buf[idx + 1] = Math.min(255, buf[idx + 1]! + addG);
+      buf[idx + 2] = Math.min(255, buf[idx + 2]! + addB);
+      buf[idx + 3] = 255;
     }
   }
   ctx.putImageData(img, 0, 0);
@@ -152,7 +144,7 @@ function drawWaveform(
   ctx.fillStyle = '#0d0e10';
   ctx.fillRect(0, 0, w, h);
 
-  ctx.strokeStyle = 'rgba(156, 163, 175, 0.14)';
+  ctx.strokeStyle = 'rgba(180, 188, 200, 0.2)';
   ctx.lineWidth = 1;
   for (const ire of [0.25, 0.5, 0.75]) {
     const y = Math.round(h - 8 - ire * (h - 16)) + 0.5;
@@ -195,7 +187,7 @@ function drawParade(
   ctx.fillRect(0, 0, w, h);
 
   const third = Math.floor(w / 3);
-  ctx.strokeStyle = 'rgba(156, 163, 175, 0.14)';
+  ctx.strokeStyle = 'rgba(180, 188, 200, 0.2)';
   ctx.lineWidth = 1;
   for (const ire of [0.25, 0.5, 0.75]) {
     const y = Math.round(h - 8 - ire * (h - 16)) + 0.5;
@@ -251,6 +243,7 @@ export function Scopes({
   comparingOriginal,
   mode,
   onModeChange,
+  onClose,
 }: ScopesProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -258,8 +251,8 @@ export function Scopes({
     const canvas = canvasRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
-    const w = Math.max(240, Math.round(rect.width || 480));
-    const h = Math.max(120, Math.round(rect.height || 164));
+    const w = Math.max(200, Math.round(rect.width || 244));
+    const h = Math.max(120, Math.round(rect.height || 172));
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
       canvas.height = h;
@@ -292,12 +285,12 @@ export function Scopes({
   return (
     <section className="scopes-panel" aria-label="Color scopes">
       <div className="scopes-header">
-        <div className="segmented" role="tablist" aria-label="Scope mode">
+        <div className="segmented segmented-fill" role="tablist" aria-label="Scope mode">
           {(
             [
-              ['vectorscope', 'Vectorscope'],
-              ['waveform', 'Luma Waveform'],
-              ['parade', 'RGB Parade'],
+              ['vectorscope', 'Vector'],
+              ['waveform', 'Luma'],
+              ['parade', 'RGB'],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -312,9 +305,14 @@ export function Scopes({
             </button>
           ))}
         </div>
-        <span className="scope-meta">
-          {mode === 'vectorscope' ? 'Skin I-line 123°' : 'Rec.709 0–100 IRE'}
-        </span>
+        <button
+          type="button"
+          className="icon-btn icon-btn-sm"
+          aria-label="Close scopes"
+          onClick={onClose}
+        >
+          <CloseIcon size={14} />
+        </button>
       </div>
       <div className="scope-canvas-wrap">
         <canvas ref={canvasRef} className="scope-canvas" />

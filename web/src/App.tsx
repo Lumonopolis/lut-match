@@ -12,6 +12,21 @@ import {
 import { Viewport } from './components/Viewport';
 import { Scopes, type ScopeMode } from './components/Scopes';
 import {
+  ChevronDownIcon,
+  CloseIcon,
+  CubeMarkIcon,
+  DownloadIcon,
+  EyeIcon,
+  GridCubeIcon,
+  MoonIcon,
+  PlusIcon,
+  ScopeIcon,
+  SlidersIcon,
+  SplitCompareIcon,
+  SunIcon,
+  UploadIcon,
+} from './components/Icons';
+import {
   loadReferencePresets,
   loadSourceSamples,
   type SampleAsset,
@@ -22,15 +37,16 @@ interface RefEntry {
   label: string;
   image: ImageDataLike;
   previewUrl: string;
+  isCustom?: boolean;
 }
 
 const IDT_OPTIONS: { value: IdtName; label: string }[] = [
-  { value: 'srgb', label: 'sRGB / Rec.709 (Working / Resolve CST)' },
-  { value: 'rec709', label: 'Rec.709 (Broadcast Gamma → Working)' },
-  { value: 'apple-log', label: 'Apple Log → Rec.709' },
-  { value: 'slog3', label: 'Sony S-Log3 → Rec.709' },
-  { value: 'vlog', label: 'Panasonic V-Log → Rec.709' },
-  { value: 'clog3', label: 'Canon C-Log3 → Rec.709' },
+  { value: 'srgb', label: 'sRGB / Resolve CST' },
+  { value: 'rec709', label: 'Rec.709' },
+  { value: 'apple-log', label: 'Apple Log' },
+  { value: 'slog3', label: 'S-Log3' },
+  { value: 'vlog', label: 'V-Log' },
+  { value: 'clog3', label: 'C-Log3' },
 ];
 
 const MAX_REFS = 5;
@@ -96,7 +112,11 @@ const LOADING_ASSET: SampleAsset = {
 };
 
 export function App() {
+  const [theme, setTheme] = useState<'dark' | 'light'>(() =>
+    window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+  );
   const [sourceSamples, setSourceSamples] = useState<SampleAsset[]>([]);
+  const [customSource, setCustomSource] = useState<SampleAsset | null>(null);
   const [refPresets, setRefPresets] = useState<SampleAsset[]>([]);
   const [sourceAsset, setSourceAsset] = useState<SampleAsset>(LOADING_ASSET);
   const [references, setReferences] = useState<RefEntry[]>([]);
@@ -112,11 +132,19 @@ export function App() {
 
   const [splitPos, setSplitPos] = useState(0.5);
   const [comparingOriginal, setComparingOriginal] = useState(false);
+  const [holdingKey, setHoldingKey] = useState(false);
+  const [showScopes, setShowScopes] = useState(false);
   const [scopeMode, setScopeMode] = useState<ScopeMode>('vectorscope');
+  const [mobileSheet, setMobileSheet] = useState<'none' | 'controls' | 'source'>('none');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const sourceInputRef = useRef<HTMLInputElement | null>(null);
   const refInputRef = useRef<HTMLInputElement | null>(null);
+  const sheetTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
 
   useEffect(() => {
     let active = true;
@@ -130,14 +158,14 @@ export function App() {
       })
       .catch((err) => {
         if (!active) return;
-        setErrorMsg(err instanceof Error ? err.message : 'Failed to load Kodak samples');
+        setErrorMsg(err instanceof Error ? err.message : 'Failed to load samples');
       });
     return () => {
       active = false;
     };
   }, []);
 
-  const { lut, inversionCount, inversionRate } = useMemo(() => {
+  const { lut, inversionCount } = useMemo(() => {
     const activeRefs =
       references.length > 0 ? references : refPresets[0] ? [refPresets[0]] : [LOADING_ASSET];
     const solved: Lut3D = fitLut({
@@ -156,7 +184,6 @@ export function App() {
     return {
       lut: solved,
       inversionCount: solved.diagnostics?.inversionCount ?? 0,
-      inversionRate: solved.diagnostics?.inversionRate ?? 0,
     };
   }, [
     sourceAsset,
@@ -176,7 +203,9 @@ export function App() {
     try {
       setErrorMsg(null);
       const asset = await decodeImageFile(file);
+      setCustomSource(asset);
       setSourceAsset(asset);
+      setMobileSheet('none');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to load source image');
     }
@@ -188,7 +217,8 @@ export function App() {
       setErrorMsg(null);
       const decoded: RefEntry[] = [];
       for (const file of Array.from(files).slice(0, MAX_REFS)) {
-        decoded.push(await decodeImageFile(file, 640));
+        const asset = await decodeImageFile(file, 640);
+        decoded.push({ ...asset, isCustom: true });
       }
       setReferences((prev) => [...prev, ...decoded].slice(0, MAX_REFS));
     } catch (err) {
@@ -233,16 +263,22 @@ export function App() {
     }, 'image/png');
   }, [lut, idt]);
 
-  // Keyboard hold-to-compare (\)
+  const closeSheet = useCallback(() => {
+    setMobileSheet('none');
+    sheetTriggerRef.current?.focus();
+  }, []);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === '\\' && !e.repeat) {
-        setComparingOriginal(true);
+        setHoldingKey(true);
+      } else if (e.key === 'Escape' && mobileSheet !== 'none') {
+        closeSheet();
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
       if (e.key === '\\') {
-        setComparingOriginal(false);
+        setHoldingKey(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -251,320 +287,502 @@ export function App() {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, []);
+  }, [closeSheet, mobileSheet]);
 
-  const solveMs = Math.round(lut.diagnostics?.solveMs ?? 0);
+  const showOriginal = comparingOriginal || holdingKey;
+  const splitActive = splitPos > 0.01 && splitPos < 0.99;
+  const customRefs = references.filter((r) => r.isCustom);
+  const allSources = customSource ? [customSource, ...sourceSamples] : sourceSamples;
+
+  const toggleSplitView = () => {
+    setComparingOriginal(false);
+    setSplitPos((prev) => (prev > 0.01 && prev < 0.99 ? 0 : 0.5));
+  };
+
+  const renderSourceThumbs = () => (
+    <div className="thumb-strip" role="group" aria-label="Source frame">
+      {allSources.map((sample) => {
+        const active = sourceAsset.id === sample.id;
+        return (
+          <button
+            key={sample.id}
+            type="button"
+            className={`thumb-btn ${active ? 'is-active' : ''}`}
+            aria-label={`Source: ${sample.label}`}
+            aria-pressed={active}
+            title={sample.label}
+            onClick={() => {
+              setSourceAsset(sample);
+              if (mobileSheet === 'source') setMobileSheet('none');
+            }}
+          >
+            <img src={sample.previewUrl} alt="" />
+          </button>
+        );
+      })}
+      <button
+        type="button"
+        className="thumb-btn thumb-add"
+        aria-label="Upload source image"
+        title="Upload source image"
+        onClick={() => sourceInputRef.current?.click()}
+      >
+        <UploadIcon size={15} />
+      </button>
+    </div>
+  );
+
+  const renderLookThumbs = () => (
+    <div className="thumb-strip thumb-strip-looks" role="group" aria-label="Reference looks">
+      {refPresets.map((preset) => {
+        const active = references.some((r) => r.id === preset.id);
+        return (
+          <button
+            key={preset.id}
+            type="button"
+            className={`thumb-btn ${active ? 'is-active' : ''}`}
+            aria-label={`Look: ${preset.label}`}
+            aria-pressed={active}
+            title={preset.label}
+            onClick={() => handleTogglePresetRef(preset)}
+          >
+            <img src={preset.previewUrl} alt="" />
+          </button>
+        );
+      })}
+      {customRefs.map((ref) => (
+        <div key={ref.id} className="thumb-btn is-active thumb-custom" title={ref.label}>
+          <img src={ref.previewUrl} alt="" />
+          {references.length > 1 && (
+            <button
+              type="button"
+              className="thumb-remove"
+              aria-label={`Remove ${ref.label}`}
+              onClick={() => setReferences((prev) => prev.filter((item) => item.id !== ref.id))}
+            >
+              <CloseIcon size={10} />
+            </button>
+          )}
+        </div>
+      ))}
+      <button
+        type="button"
+        className="thumb-btn thumb-add"
+        disabled={references.length >= MAX_REFS}
+        aria-label="Add reference still"
+        title="Add reference still"
+        onClick={() => refInputRef.current?.click()}
+      >
+        <PlusIcon size={15} />
+      </button>
+    </div>
+  );
+
+  const renderControlSections = (inMobileSheet = false) => (
+    <>
+      {errorMsg && (
+        <div className="error-banner" role="alert">
+          <span>{errorMsg}</span>
+          <button
+            type="button"
+            className="icon-btn icon-btn-sm"
+            aria-label="Dismiss error"
+            onClick={() => setErrorMsg(null)}
+          >
+            <CloseIcon size={13} />
+          </button>
+        </div>
+      )}
+
+      {!inMobileSheet && (
+        <>
+          <div className="rail-group">
+            <div className="group-head">
+              <span className="group-label">Source</span>
+            </div>
+            {renderSourceThumbs()}
+          </div>
+
+          <div className="rail-group">
+            <div className="group-head">
+              <span className="group-label">Look</span>
+              {references.length > 1 && <span className="count-tag">{references.length}/5</span>}
+            </div>
+            {renderLookThumbs()}
+          </div>
+
+          <div className="rail-group">
+            <div className="segmented segmented-fill" role="group" aria-label="Transfer mode">
+              {(['balanced', 'creative'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  aria-pressed={mode === m}
+                  className={`segmented-btn ${mode === m ? 'is-active' : ''}`}
+                  onClick={() => setMode(m)}
+                >
+                  {m === 'balanced' ? 'Balanced' : 'Creative'}
+                </button>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+
+      <div className="rail-group">
+        <SliderControl
+          id="slider-strength"
+          label="Strength"
+          value={strength}
+          min={0}
+          max={1}
+          step={0.01}
+          defaultValue={1.0}
+          format={(v) => `${Math.round(v * 100)}%`}
+          onChange={setStrength}
+        />
+        <SliderControl
+          id="slider-skin"
+          label="Skin"
+          value={skinProtect}
+          min={0}
+          max={1}
+          step={0.01}
+          defaultValue={0.5}
+          format={(v) => `${Math.round(v * 100)}%`}
+          onChange={setSkinProtect}
+        />
+      </div>
+
+      <details
+        className="rail-details"
+        onToggle={(e) => {
+          if (e.currentTarget.open) {
+            e.currentTarget.scrollIntoView({ behavior: 'instant', block: 'nearest' });
+          }
+        }}
+      >
+        <summary className="details-summary">
+          <span className="details-title">
+            <SlidersIcon size={14} />
+            Refine
+          </span>
+          <ChevronDownIcon className="details-chevron" size={14} />
+        </summary>
+        <div className="details-body">
+          <SliderControl
+            id="slider-rolloff"
+            label="Highlights"
+            value={highlightRolloff}
+            min={0}
+            max={1}
+            step={0.01}
+            defaultValue={0.10}
+            format={(v) => `${Math.round(v * 100)}%`}
+            onChange={setHighlightRolloff}
+          />
+          <SliderControl
+            id="slider-shadow"
+            label="Shadows"
+            value={shadowLift}
+            min={-0.25}
+            max={0.25}
+            step={0.01}
+            defaultValue={0.0}
+            bipolar
+            format={(v) => {
+              const pct = Math.round(v * 100);
+              return pct === 0 ? '0%' : `${pct > 0 ? '+' : ''}${pct}%`;
+            }}
+            onChange={setShadowLift}
+          />
+          <SliderControl
+            id="slider-smooth"
+            label="Smooth"
+            value={smoothness}
+            min={0}
+            max={1}
+            step={0.01}
+            defaultValue={0.35}
+            format={(v) => `${Math.round(v * 100)}%`}
+            onChange={setSmoothness}
+          />
+        </div>
+      </details>
+
+      <details
+        className="rail-details"
+        onToggle={(e) => {
+          if (e.currentTarget.open) {
+            e.currentTarget.scrollIntoView({ behavior: 'instant', block: 'nearest' });
+          }
+        }}
+      >
+        <summary className="details-summary">
+          <span className="details-title">
+            <GridCubeIcon size={14} />
+            LUT
+          </span>
+          <ChevronDownIcon className="details-chevron" size={14} />
+        </summary>
+        <div className="details-body">
+          <select
+            id="idt-select"
+            className="select-input"
+            aria-label="Input color space"
+            value={idt}
+            onChange={(e) => setIdt(e.target.value as IdtName)}
+          >
+            {IDT_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+
+          <div className="segmented segmented-fill" role="group" aria-label="LUT grid size">
+            {([17, 33, 65] as const).map((sz) => (
+              <button
+                key={sz}
+                type="button"
+                aria-pressed={gridSize === sz}
+                className={`segmented-btn ${gridSize === sz ? 'is-active' : ''}`}
+                onClick={() => setGridSize(sz)}
+              >
+                {sz}³
+              </button>
+            ))}
+          </div>
+
+          <button type="button" className="btn btn-full" onClick={handleDownloadHald}>
+            <DownloadIcon size={14} />
+            HaldCLUT .png
+          </button>
+
+          <div className="lut-meta" aria-live="polite">
+            {inversionCount} {inversionCount === 1 ? 'inversion' : 'inversions'}
+          </div>
+        </div>
+      </details>
+    </>
+  );
 
   return (
     <div className="studio-shell">
+      <input
+        ref={sourceInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        className="sr-only-input"
+        aria-label="Upload source image"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) void handleLoadSourceFile(file);
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={refInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        multiple
+        className="sr-only-input"
+        aria-label="Upload reference stills"
+        onChange={(e) => {
+          void handleAddReferenceFiles(e.target.files);
+          e.target.value = '';
+        }}
+      />
+
       <header className="topbar">
         <div className="topbar-left">
+          <CubeMarkIcon size={18} className="brand-mark" />
           <span className="brand">lut-match</span>
-          <span className="health-readout" aria-live="polite">
-            {inversionCount} {inversionCount === 1 ? 'inversion' : 'inversions'} ({(inversionRate * 100).toFixed(2)}%) · {gridSize}³ · {solveMs} ms
-          </span>
         </div>
+
         <div className="topbar-actions">
           <button
             type="button"
+            className={`icon-btn desktop-only ${showOriginal ? 'is-active' : ''}`}
+            aria-label="Toggle original image"
+            aria-pressed={showOriginal}
+            title="Show original (\ to hold)"
+            onClick={() => setComparingOriginal((v) => !v)}
+          >
+            <EyeIcon size={16} />
+          </button>
+
+          <button
+            type="button"
+            className={`icon-btn ${splitActive && !showOriginal ? 'is-active' : ''}`}
+            aria-label="Toggle split comparison"
+            aria-pressed={splitActive && !showOriginal}
+            title="Toggle split wipe"
+            onClick={toggleSplitView}
+          >
+            <SplitCompareIcon size={16} />
+          </button>
+
+          <button
+            type="button"
+            className={`icon-btn ${showScopes ? 'is-active' : ''}`}
+            aria-label="Toggle color scopes"
+            aria-pressed={showScopes}
+            title="Color scopes"
+            onClick={() => setShowScopes((v) => !v)}
+          >
+            <ScopeIcon size={16} />
+          </button>
+
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Toggle color theme"
+            title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
+            onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+          >
+            {theme === 'dark' ? <SunIcon size={16} /> : <MoonIcon size={16} />}
+          </button>
+
+          <button
+            type="button"
             className="btn btn-primary"
+            aria-label="Download .cube LUT"
             onClick={handleDownloadCube}
           >
-            Download .cube
-          </button>
-          <button type="button" className="btn" onClick={handleDownloadHald}>
-            Download HaldCLUT .png
+            <DownloadIcon size={14} />
+            .cube
           </button>
         </div>
       </header>
 
       <main className="workspace">
-        <section className="stage-column" aria-label="Viewport and scopes">
-          <div className="viewport-bar">
-            <div className="viewport-bar-group">
-              <button
-                type="button"
-                className={`btn ${comparingOriginal ? 'is-active' : ''}`}
-                onPointerDown={() => setComparingOriginal(true)}
-                onPointerUp={() => setComparingOriginal(false)}
-                onPointerLeave={() => setComparingOriginal(false)}
-                onPointerCancel={() => setComparingOriginal(false)}
-                onKeyDown={(e) => {
-                  if (e.key === ' ' || e.key === 'Enter') {
-                    e.preventDefault();
-                    setComparingOriginal(true);
-                  }
-                }}
-                onKeyUp={(e) => {
-                  if (e.key === ' ' || e.key === 'Enter') {
-                    setComparingOriginal(false);
-                  }
-                }}
-              >
-                Hold Original
-              </button>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => setSplitPos(0.5)}
-              >
-                50 / 50
-              </button>
-            </div>
-            <span className="viewport-hint">
-              Drag wipe or press \ to compare · Drop image to load
-            </span>
-          </div>
-
+        <section className="stage-column" aria-label="Grading viewport">
           <Viewport
             source={sourceAsset.image}
             lut={lut}
             splitPos={splitPos}
             onSplitChange={setSplitPos}
-            comparingOriginal={comparingOriginal}
+            comparingOriginal={showOriginal}
             onDropImageFile={handleLoadSourceFile}
           />
 
-          <Scopes
-            source={sourceAsset.image}
-            lut={lut}
-            comparingOriginal={comparingOriginal}
-            mode={scopeMode}
-            onModeChange={setScopeMode}
-          />
+          {showScopes && (
+            <div className="mobile-scopes-slot">
+              <Scopes
+                source={sourceAsset.image}
+                lut={lut}
+                comparingOriginal={showOriginal}
+                mode={scopeMode}
+                onModeChange={setScopeMode}
+                onClose={() => setShowScopes(false)}
+              />
+            </div>
+          )}
         </section>
 
         <aside className="control-rail" aria-label="Grading controls">
-          {errorMsg && (
-            <div className="error-banner" role="alert">
-              {errorMsg}
+          <div className="rail-scroll">{renderControlSections()}</div>
+          {showScopes && (
+            <div className="desktop-scopes-slot">
+              <Scopes
+                source={sourceAsset.image}
+                lut={lut}
+                comparingOriginal={showOriginal}
+                mode={scopeMode}
+                onModeChange={setScopeMode}
+                onClose={() => setShowScopes(false)}
+              />
             </div>
           )}
-
-          <div className="rail-section">
-            <div className="section-head">
-              <span className="section-title">Source Frame</span>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => sourceInputRef.current?.click()}
-              >
-                Load Image
-              </button>
-              <input
-                ref={sourceInputRef}
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                className="sr-only-input"
-                aria-label="Upload source image"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) void handleLoadSourceFile(file);
-                  e.target.value = '';
-                }}
-              />
-            </div>
-            <div className="chip-row" role="group" aria-label="Source samples">
-              {sourceSamples.map((sample) => (
-                <button
-                  key={sample.id}
-                  type="button"
-                  className={`chip-btn ${sourceAsset.id === sample.id ? 'is-active' : ''}`}
-                  onClick={() => setSourceAsset(sample)}
-                >
-                  {sample.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="rail-section">
-            <div className="section-head">
-              <span className="section-title">
-                Reference Stills ({references.length}/{MAX_REFS})
-              </span>
-              <button
-                type="button"
-                className="btn"
-                disabled={references.length >= MAX_REFS}
-                onClick={() => refInputRef.current?.click()}
-              >
-                Add Still
-              </button>
-              <input
-                ref={refInputRef}
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                multiple
-                className="sr-only-input"
-                aria-label="Upload reference stills"
-                onChange={(e) => {
-                  void handleAddReferenceFiles(e.target.files);
-                  e.target.value = '';
-                }}
-              />
-            </div>
-
-            <div className="ref-tray">
-              {references.map((ref) => (
-                <div key={ref.id} className="ref-thumb" title={ref.label}>
-                  <img src={ref.previewUrl} alt={ref.label} />
-                  {references.length > 1 && (
-                    <button
-                      type="button"
-                      className="ref-remove"
-                      aria-label={`Remove ${ref.label}`}
-                      onClick={() =>
-                        setReferences((prev) => prev.filter((item) => item.id !== ref.id))
-                      }
-                    >
-                      ×
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-
-            <div className="chip-row" role="group" aria-label="Built-in film looks">
-              {refPresets.map((preset) => {
-                const active = references.some((r) => r.id === preset.id);
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    className={`chip-btn ${active ? 'is-active' : ''}`}
-                    onClick={() => handleTogglePresetRef(preset)}
-                  >
-                    {preset.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="rail-section">
-            <div className="field-col">
-              <label
-                className="field-label"
-                htmlFor="idt-select"
-                title="Use sRGB / Rec.709 for display-referred stills or DaVinci Resolve CST working nodes; pick a Camera Log IDT to bake Log-to-Rec.709 into the .cube lattice."
-              >
-                Input Color Space (IDT)
-              </label>
-              <select
-                id="idt-select"
-                className="select-input"
-                value={idt}
-                title="Display/Resolve CST working space or Camera Log IDT baked directly into the exported 3D LUT"
-                onChange={(e) => setIdt(e.target.value as IdtName)}
-              >
-                {IDT_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="field-grid field-grid-even">
-              <div className="field-col">
-                <span
-                  className="field-label"
-                  title="Balanced: Empirical-Bayes shrinkage for multi-still & safe cross-scene accuracy. Creative: expressive single-still film look transfer with skin protection."
-                >
-                  Transfer Mode
-                </span>
-                <div className="segmented segmented-fill" role="group" aria-label="Transfer mode">
-                  {(['balanced', 'creative'] as const).map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      aria-pressed={mode === m}
-                      className={`segmented-btn ${mode === m ? 'is-active' : ''}`}
-                      onClick={() => setMode(m)}
-                    >
-                      {m === 'balanced' ? 'Balanced' : 'Creative'}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="field-col">
-                <span className="field-label">Grid Size</span>
-                <div className="segmented segmented-fill" role="group" aria-label="LUT grid size">
-                  {([17, 33, 65] as const).map((sz) => (
-                    <button
-                      key={sz}
-                      type="button"
-                      aria-pressed={gridSize === sz}
-                      className={`segmented-btn ${gridSize === sz ? 'is-active' : ''}`}
-                      onClick={() => setGridSize(sz)}
-                    >
-                      {sz}³
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="rail-section">
-            <SliderControl
-              id="slider-strength"
-              label="Strength"
-              value={strength}
-              min={0}
-              max={1}
-              step={0.01}
-              defaultValue={1.0}
-              format={(v) => `${Math.round(v * 100)}%`}
-              onChange={setStrength}
-            />
-            <SliderControl
-              id="slider-skin"
-              label="Skin Protection"
-              value={skinProtect}
-              min={0}
-              max={1}
-              step={0.01}
-              defaultValue={0.5}
-              format={(v) => `${Math.round(v * 100)}%`}
-              onChange={setSkinProtect}
-            />
-            <SliderControl
-              id="slider-rolloff"
-              label="Highlight Rolloff"
-              value={highlightRolloff}
-              min={0}
-              max={1}
-              step={0.01}
-              defaultValue={0.10}
-              format={(v) => `${Math.round(v * 100)}%`}
-              onChange={setHighlightRolloff}
-            />
-            <SliderControl
-              id="slider-shadow"
-              label="Shadow Lift"
-              value={shadowLift}
-              min={-0.25}
-              max={0.25}
-              step={0.01}
-              defaultValue={0.0}
-              format={(v) => `${v >= 0 ? '+' : ''}${Math.round(v * 100)}%`}
-              onChange={setShadowLift}
-            />
-            <SliderControl
-              id="slider-smooth"
-              label="Smoothness"
-              value={smoothness}
-              min={0}
-              max={1}
-              step={0.01}
-              defaultValue={0.35}
-              format={(v) => `${Math.round(v * 100)}%`}
-              onChange={setSmoothness}
-            />
-          </div>
         </aside>
       </main>
+
+      <div className="mobile-dock" aria-label="Quick controls">
+        <div className="mobile-looks-bar">
+          {renderLookThumbs()}
+          {references.length > 1 && <span className="mobile-look-badge">{references.length}/5</span>}
+        </div>
+        <div className="mobile-action-bar">
+          <button
+            type="button"
+            className={`source-dock-btn ${mobileSheet === 'source' ? 'is-active' : ''}`}
+            aria-label="Choose source image"
+            aria-expanded={mobileSheet === 'source'}
+            onClick={(e) => {
+              sheetTriggerRef.current = e.currentTarget;
+              setMobileSheet((s) => (s === 'source' ? 'none' : 'source'));
+            }}
+          >
+            {sourceAsset.previewUrl ? (
+              <>
+                <img src={sourceAsset.previewUrl} alt="" />
+                <span className="source-dock-badge" aria-hidden="true">
+                  <UploadIcon size={10} />
+                </span>
+              </>
+            ) : (
+              <UploadIcon size={16} />
+            )}
+          </button>
+
+          <div className="segmented segmented-fill" role="group" aria-label="Transfer mode">
+            {(['balanced', 'creative'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                aria-pressed={mode === m}
+                className={`segmented-btn ${mode === m ? 'is-active' : ''}`}
+                onClick={() => setMode(m)}
+              >
+                {m === 'balanced' ? 'Balanced' : 'Creative'}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            className={`icon-btn ${mobileSheet === 'controls' ? 'is-active' : ''}`}
+            aria-label="Adjust LUT settings"
+            aria-expanded={mobileSheet === 'controls'}
+            onClick={(e) => {
+              sheetTriggerRef.current = e.currentTarget;
+              setMobileSheet((s) => (s === 'controls' ? 'none' : 'controls'));
+            }}
+          >
+            <SlidersIcon size={18} />
+          </button>
+        </div>
+      </div>
+
+      {mobileSheet !== 'none' && (
+        <div
+          className={`sheet-backdrop ${mobileSheet === 'controls' ? 'sheet-transparent' : ''}`}
+          onClick={closeSheet}
+        >
+          <div
+            className="mobile-sheet"
+            role="dialog"
+            aria-label={mobileSheet === 'source' ? 'Source image' : 'Grading controls'}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="sheet-head">
+              <span className="group-label">{mobileSheet === 'source' ? 'Source' : 'Adjust'}</span>
+              <button
+                type="button"
+                className="icon-btn icon-btn-sm"
+                aria-label="Close panel"
+                onClick={closeSheet}
+              >
+                <CloseIcon size={16} />
+              </button>
+            </div>
+            <div className="sheet-body">
+              {mobileSheet === 'source' ? renderSourceThumbs() : renderControlSections(true)}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -577,6 +795,7 @@ interface SliderControlProps {
   max: number;
   step: number;
   defaultValue: number;
+  bipolar?: boolean;
   format: (v: number) => string;
   onChange: (v: number) => void;
 }
@@ -589,9 +808,14 @@ function SliderControl({
   max,
   step,
   defaultValue,
+  bipolar = false,
   format,
   onChange,
 }: SliderControlProps) {
+  const pct = ((value - min) / (max - min)) * 100;
+  const fillLeft = bipolar ? Math.min(50, pct) : 0;
+  const fillWidth = bipolar ? Math.abs(pct - 50) : pct;
+
   return (
     <div className="slider-row">
       <div className="slider-head">
@@ -600,17 +824,26 @@ function SliderControl({
         </label>
         <span className="slider-value">{format(value)}</span>
       </div>
-      <input
-        id={id}
-        type="range"
-        className="range-input"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
-        onDoubleClick={() => onChange(defaultValue)}
-      />
+      <div className="range-wrap">
+        <div className="range-track" aria-hidden="true">
+          {bipolar && <span className="range-center-tick" />}
+          <span
+            className="range-fill"
+            style={{ left: `${fillLeft}%`, width: `${fillWidth}%` }}
+          />
+        </div>
+        <input
+          id={id}
+          type="range"
+          className="range-input"
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          onChange={(e) => onChange(Number(e.target.value))}
+          onDoubleClick={() => onChange(defaultValue)}
+        />
+      </div>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { applyLutCpu, type ImageDataLike, type Lut3D } from 'lut-match-core';
+import { WipeArrowsIcon } from './Icons';
 
 interface ViewportProps {
   source: ImageDataLike;
@@ -208,7 +209,6 @@ function initGl(canvas: HTMLCanvasElement): GlState | null {
       if (quad) gl2.deleteBuffer(quad);
       gl2.deleteProgram(prog);
     }
-    // Do not attempt 'webgl' on a canvas that already acquired 'webgl2'
     return null;
   }
 
@@ -279,15 +279,33 @@ export function Viewport({
   comparingOriginal,
   onDropImageFile,
 }: ViewportProps) {
+  const frameRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const glStateRef = useRef<GlState | null>(null);
   const [draggingOver, setDraggingOver] = useState(false);
-  const [rendererMode, setRendererMode] = useState<'WebGL2 3D' | 'WebGL Atlas' | 'CPU 2D'>(
-    'WebGL2 3D'
-  );
   const [useCpuCanvas, setUseCpuCanvas] = useState(false);
+  const [frameBox, setFrameBox] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const draggingSplitRef = useRef(false);
+
+  useEffect(() => {
+    const el = frameRef.current;
+    if (!el) return;
+    const measure = () => {
+      const style = getComputedStyle(el);
+      const padX = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+      const padY = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+      setFrameBox({
+        w: Math.max(0, el.clientWidth - padX),
+        h: Math.max(0, el.clientHeight - padY),
+      });
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -296,39 +314,28 @@ export function Viewport({
       const state = initGl(canvas);
       glStateRef.current = state;
       if (!state) {
-        setRendererMode('CPU 2D');
         setUseCpuCanvas(true);
-      } else if (state.mode === 'webgl1-atlas') {
-        if (lut.size * lut.size > state.maxTexSize) {
-          cleanupGlState(state);
-          glStateRef.current = null;
-          setRendererMode('CPU 2D');
-          setUseCpuCanvas(true);
-        } else {
-          setRendererMode('WebGL Atlas');
-        }
-      } else {
-        setRendererMode('WebGL2 3D');
+      } else if (state.mode === 'webgl1-atlas' && lut.size * lut.size > state.maxTexSize) {
+        cleanupGlState(state);
+        glStateRef.current = null;
+        setUseCpuCanvas(true);
       }
     }
     return () => {
       cleanupGlState(glStateRef.current);
       glStateRef.current = null;
     };
-  }, [useCpuCanvas]);
+  }, [useCpuCanvas, lut.size]);
 
-  // Guard WebGL1 atlas against MAX_TEXTURE_SIZE overflow when LUT size changes (e.g., 65^3 -> 4225 > 4096)
   useEffect(() => {
     const state = glStateRef.current;
     if (state && state.mode === 'webgl1-atlas' && lut.size * lut.size > state.maxTexSize) {
       cleanupGlState(state);
       glStateRef.current = null;
-      setRendererMode('CPU 2D');
       setUseCpuCanvas(true);
     }
   }, [lut.size]);
 
-  // Upload source image whenever source changes
   useEffect(() => {
     const canvas = canvasRef.current;
     const state = glStateRef.current;
@@ -359,15 +366,12 @@ export function Viewport({
     );
   }, [source, useCpuCanvas]);
 
-  // Upload 3D LUT texture whenever solved LUT changes
   useEffect(() => {
     const state = glStateRef.current;
     if (!state) return;
 
     const size = lut.size;
-    if (state.mode === 'webgl1-atlas' && size * size > state.maxTexSize) {
-      return;
-    }
+    if (state.mode === 'webgl1-atlas' && size * size > state.maxTexSize) return;
     const count = size * size * size;
     if (state.mode === 'webgl2') {
       const gl2 = state.gl as WebGL2RenderingContext;
@@ -404,7 +408,6 @@ export function Viewport({
         rgba16
       );
     } else {
-      // 2D atlas layout: width = size*size (B slices across X, R within slice), height = size (G)
       const gl1 = state.gl as WebGLRenderingContext;
       const atlasW = size * size;
       const atlasH = size;
@@ -444,7 +447,6 @@ export function Viewport({
     }
   }, [lut]);
 
-  // Draw viewport
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -474,7 +476,6 @@ export function Viewport({
       return;
     }
 
-    // 2D CPU fallback
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     const srcBytes = toRgbaBytes(source);
@@ -510,14 +511,26 @@ export function Viewport({
     onSplitChange(next);
   }
 
+  let wrapStyle: { width?: number; height?: number } | undefined;
+  if (frameBox.w > 0 && frameBox.h > 0 && source.width > 2 && source.height > 2) {
+    const scale = Math.min(frameBox.w / source.width, frameBox.h / source.height);
+    wrapStyle = {
+      width: Math.max(1, Math.floor(source.width * scale)),
+      height: Math.max(1, Math.floor(source.height * scale)),
+    };
+  }
+
   return (
     <div
+      ref={frameRef}
       className="viewport-frame"
       onDragOver={(e) => {
         e.preventDefault();
         setDraggingOver(true);
       }}
-      onDragLeave={() => setDraggingOver(false)}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setDraggingOver(false);
+      }}
       onDrop={(e) => {
         e.preventDefault();
         setDraggingOver(false);
@@ -530,6 +543,7 @@ export function Viewport({
       <div
         ref={wrapRef}
         className="viewport-canvas-wrap"
+        style={wrapStyle}
         onPointerDown={(e) => {
           draggingSplitRef.current = true;
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -553,52 +567,50 @@ export function Viewport({
           key={useCpuCanvas ? 'cpu-2d' : 'webgl'}
           ref={canvasRef}
           className="viewport-canvas"
-          aria-label="Color grading preview viewport"
+          aria-label="Color grading preview"
         />
         {!comparingOriginal && (
-          <>
-            <span className="split-tag split-tag-left">Original</span>
-            <span className="split-tag split-tag-right">
-              Graded · {rendererMode}
+          <button
+            type="button"
+            className="split-handle"
+            style={{ left: `${splitPos * 100}%` }}
+            role="slider"
+            aria-label="Before and after split"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(splitPos * 100)}
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              onSplitChange(0.5);
+            }}
+            onKeyDown={(e) => {
+              const step = e.shiftKey ? 0.1 : 0.02;
+              if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                onSplitChange(Math.max(0, splitPos - step));
+              } else if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                onSplitChange(Math.min(1, splitPos + step));
+              } else if (e.key === 'Home') {
+                e.preventDefault();
+                onSplitChange(0);
+              } else if (e.key === 'End') {
+                e.preventDefault();
+                onSplitChange(1);
+              }
+            }}
+          >
+            <span className="split-line" aria-hidden="true" />
+            <span className="split-knob" aria-hidden="true">
+              <WipeArrowsIcon size={12} />
             </span>
-            <button
-              type="button"
-              className="split-handle"
-              style={{ left: `${splitPos * 100}%` }}
-              role="slider"
-              aria-label="Original vs Graded split comparison"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.round(splitPos * 100)}
-              onKeyDown={(e) => {
-                const step = e.shiftKey ? 0.1 : 0.02;
-                if (e.key === 'ArrowLeft') {
-                  e.preventDefault();
-                  onSplitChange(Math.max(0, splitPos - step));
-                } else if (e.key === 'ArrowRight') {
-                  e.preventDefault();
-                  onSplitChange(Math.min(1, splitPos + step));
-                } else if (e.key === 'Home') {
-                  e.preventDefault();
-                  onSplitChange(0);
-                } else if (e.key === 'End') {
-                  e.preventDefault();
-                  onSplitChange(1);
-                }
-              }}
-            >
-              <span className="split-line" aria-hidden="true" />
-              <span className="split-knob" aria-hidden="true" />
-            </button>
-          </>
+          </button>
         )}
         {comparingOriginal && (
-          <span className="split-tag split-tag-left">Original (Hold)</span>
+          <span className="split-tag">Original</span>
         )}
       </div>
-      {draggingOver && (
-        <div className="drop-overlay">Drop PNG, JPG, or WebP as source frame</div>
-      )}
+      {draggingOver && <div className="drop-overlay">Drop image</div>}
     </div>
   );
 }

@@ -3,32 +3,32 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>lut-match — Fit Smooth, Zero-Inversion .cube 3D LUTs from Film Stills</title>
+    <title>lut-match — Zero-Inversion 3D LUT, Video Grading & Lightroom .xmp Studio</title>
     <meta
       name="description"
-      content="Fit smooth, zero-inversion Adobe .cube 3D LUTs (17³, 33³, 65³) and Level-8 HaldCLUT PNGs from one or more unrelated reference stills locally in WebGL2, Python, and TypeScript. MIT licensed."
+      content="Fit smooth, zero-inversion Adobe .cube 3D LUTs (17³, 33³, 65³), Lightroom/ACR .xmp Creative Profiles, and HaldCLUT PNGs from film stills locally in WebGL2, Python, and TypeScript — with 60 fps video grading, 3-way color wheels, and interactive 3D RGB lattice scopes. MIT."
     />
     <meta name="robots" content="index, follow" />
     <link rel="canonical" href="https://lumonopolis.github.io/lut-match/" />
 
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="lut-match" />
-    <meta property="og:title" content="lut-match — Fit Smooth, Zero-Inversion .cube 3D LUTs from Film Stills" />
+    <meta property="og:title" content="lut-match — Zero-Inversion 3D LUT, Video Grading & Lightroom .xmp Studio" />
     <meta
       property="og:description"
-      content="Client-side WebGL2 Studio, zero-dependency TypeScript core, and Python CLI that fits skin-protected, 0%-inversion .cube 3D LUTs and HaldCLUT PNGs from reference stills."
+      content="Client-side WebGL2 video & photo colorist workstation with 3-way trim wheels, rotatable 3D RGB lattice, 0%-inversion .cube / Lightroom .xmp / HaldCLUT export, and Python batch CLI."
     />
     <meta property="og:url" content="https://lumonopolis.github.io/lut-match/" />
     <meta property="og:image" content="https://lumonopolis.github.io/lut-match/og-image.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Side-by-side comparison on a Kodak-24 portrait: Reinhard transfer vs lut-match zero-inversion .cube LUT" />
+    <meta property="og:image:alt" content="lut-match v0.2.0 showcase: live cinema grading, Sony S-Log3 to Kodak 2383 film print, B-Cam to A-Cam shot match, and zero-inversion 3D RGB lattice" />
 
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="lut-match — Zero-Inversion .cube 3D LUTs from Film Stills" />
+    <meta name="twitter:title" content="lut-match — Zero-Inversion 3D LUT, Video Grading & Lightroom .xmp Studio" />
     <meta
       name="twitter:description"
-      content="Fit smooth .cube 3D LUTs & HaldCLUT PNGs locally in WebGL2, Python, and TypeScript with skin protection and 6 camera Log/Rec.709 IDTs. MIT."
+      content="Fit smooth .cube 3D LUTs, Lightroom .xmp profiles & HaldCLUT PNGs locally in WebGL2, Python, and TypeScript with live video grading, 3-way color wheels, and 6 camera Log IDTs. MIT."
     />
     <meta name="twitter:image" content="https://lumonopolis.github.io/lut-match/og-image.png" />
 
@@ -37,7 +37,7 @@
         "@context": "https://schema.org",
         "@type": ["SoftwareApplication", "WebApplication"],
         "name": "lut-match",
-        "softwareVersion": "0.1.0",
+        "softwareVersion": "0.2.0",
         "applicationCategory": "MultimediaApplication",
         "operatingSystem": "Any (Web Browser, macOS, Linux, Windows)",
         "isAccessibleForFree": true,
@@ -45,7 +45,7 @@
         "url": "https://lumonopolis.github.io/lut-match/",
         "codeRepository": "https://github.com/Lumonopolis/lut-match",
         "image": "https://lumonopolis.github.io/lut-match/og-image.png",
-        "description": "Deterministic open-source solver and WebGL2 Studio for fitting smooth, zero-inversion Adobe .cube 3D LUTs and Level-8 HaldCLUT PNGs from one or more unrelated reference stills, with OKLab skin-tone protection and 6 camera Log/Rec.709 IDTs.",
+        "description": "Deterministic open-source solver and WebGL2 colorist workstation for fitting smooth, zero-inversion Adobe .cube 3D LUTs, Lightroom/ACR .xmp Creative Profiles, and HaldCLUT PNGs from film stills — with 60 fps video grading, 3-way color wheels, interactive 3D RGB lattice scopes, and 6 camera Log/Rec.709 IDTs.",
         "offers": {
           "@type": "Offer",
           "price": "0",
@@ -63,17 +63,18 @@
     <div id="root"></div>
     <noscript>
       <main style="max-width: 760px; margin: 2rem auto; padding: 0 1rem; font-family: system-ui, sans-serif; line-height: 1.5;">
-        <h1>lut-match — Smooth, Zero-Inversion .cube 3D LUTs from Film Stills</h1>
+        <h1>lut-match — Smooth, Zero-Inversion .cube 3D LUTs &amp; Lightroom .xmp Profiles</h1>
         <p>
-          <strong>lut-match</strong> (MIT) fits Adobe <code>.cube</code> 3D LUTs (17&sup3;, 33&sup3;, 65&sup3;) and
-          Level-8 HaldCLUT PNGs from one or more unrelated reference stills — 100% locally in WebGL2, TypeScript, and
-          Python, with zero neural weights and 0.00% monotonicity inversions in sRGB/Rec.709 working space.
+          <strong>lut-match</strong> (MIT) fits Adobe <code>.cube</code> 3D LUTs (17&sup3;, 33&sup3;, 65&sup3;),
+          Lightroom/ACR <code>.xmp</code> Creative Profiles, and Level-8 HaldCLUT PNGs from one or more unrelated
+          reference stills — 100% locally in WebGL2, TypeScript, and Python, with live video grading, 3-way color
+          wheels, interactive 3D RGB lattice scopes, and 0.00% monotonicity inversions in sRGB/Rec.709 working space.
         </p>
         <ul>
-          <li><strong>Install Python CLI:</strong> <code>pip install lut-match</code></li>
+          <li><strong>Install Python CLI:</strong> <code>pip install lut-match</code> (includes <code>lut-match batch</code>)</li>
           <li><strong>Install TypeScript core:</strong> <code>npm install lut-match-core</code></li>
           <li><strong>Supported IDTs:</strong> sRGB / Rec.709 (Resolve CST), Apple Log, Sony S-Log3, Panasonic V-Log, Canon C-Log3</li>
-          <li><strong>Transfer modes:</strong> Balanced (Empirical-Bayes 1–5 still pooling) and Creative (expressive single-still with skin protection)</li>
+          <li><strong>Transfer modes:</strong> Balanced (content-invariant single-still &amp; multi-still pooling) and Creative (expressive single-still with skin protection)</li>
           <li><strong>Links:</strong> <a href="https://github.com/Lumonopolis/lut-match">GitHub</a> &middot; <a href="https://pypi.org/project/lut-match/">PyPI</a> &middot; <a href="https://www.npmjs.com/package/lut-match-core">npm</a> &middot; <a href="https://lumonopolis.github.io/lut-match/llms.txt">llms.txt</a></li>
         </ul>
       </main>

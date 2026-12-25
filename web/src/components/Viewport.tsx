@@ -1,14 +1,26 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { applyLutCpu, type ImageDataLike, type Lut3D } from 'lut-match-core';
-import { WipeArrowsIcon } from './Icons';
+import type { VideoSourceTrack } from '../samples';
+import {
+  CameraIcon,
+  LoopIcon,
+  PauseIcon,
+  PlayIcon,
+  WipeArrowsIcon,
+} from './Icons';
 
 interface ViewportProps {
   source: ImageDataLike;
+  videoSources?: readonly VideoSourceTrack[];
   lut: Lut3D;
   splitPos: number;
   onSplitChange: (pos: number) => void;
   comparingOriginal: boolean;
-  onDropImageFile: (file: File) => void;
+  onDropFile: (file: File) => void;
+  onFitVideoFrame?: (frame: ImageDataLike) => void;
+  onScopeFrame?: (frame: ImageDataLike) => void;
+  getCurrentFrameRef?: MutableRefObject<(() => ImageDataLike) | null>;
+  attribution?: string;
 }
 
 const f32Buf = new Float32Array(1);
@@ -271,22 +283,174 @@ function toRgbaBytes(img: ImageDataLike): Uint8Array {
   return out;
 }
 
+function formatTimecode(sec: number): string {
+  if (!Number.isFinite(sec) || sec < 0) return '0:00.0';
+  const m = Math.floor(sec / 60);
+  const s = sec - m * 60;
+  return `${m}:${s < 10 ? '0' : ''}${s.toFixed(1)}`;
+}
+
 export function Viewport({
   source,
+  videoSources,
   lut,
   splitPos,
   onSplitChange,
   comparingOriginal,
-  onDropImageFile,
+  onDropFile,
+  onFitVideoFrame,
+  onScopeFrame,
+  getCurrentFrameRef,
+  attribution,
 }: ViewportProps) {
   const frameRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const scratchCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const scopeCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const glStateRef = useRef<GlState | null>(null);
+  const glMaxTexSizeRef = useRef<number | null>(null);
+
   const [draggingOver, setDraggingOver] = useState(false);
   const [useCpuCanvas, setUseCpuCanvas] = useState(false);
+  const [glRestoreTick, setGlRestoreTick] = useState(0);
   const [frameBox, setFrameBox] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+  const [videoReady, setVideoReady] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [looping, setLooping] = useState(true);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [videoDims, setVideoDims] = useState<{ w: number; h: number } | null>(null);
   const draggingSplitRef = useRef(false);
+
+  const isVideo = Boolean(videoSources && videoSources.length > 0);
+  const videoKey = videoSources?.map((v) => v.src).join('|') ?? '';
+
+  // Keep latest render parameters in refs so the 60 fps rAF loop never drops or rebinds
+  const renderParamsRef = useRef({ lut, splitPos, comparingOriginal, source });
+  renderParamsRef.current = { lut, splitPos, comparingOriginal, source };
+
+  const captureVideoImage = useCallback(
+    (maxDim = 1280): ImageDataLike | null => {
+      const video = videoRef.current;
+      if (!video || video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0) {
+        return null;
+      }
+      const scale = Math.min(1, maxDim / Math.max(video.videoWidth, video.videoHeight));
+      const w = Math.max(1, Math.round(video.videoWidth * scale));
+      const h = Math.max(1, Math.round(video.videoHeight * scale));
+      let sc = scratchCanvasRef.current;
+      if (!sc) {
+        sc = document.createElement('canvas');
+        scratchCanvasRef.current = sc;
+      }
+      if (sc.width !== w || sc.height !== h) {
+        sc.width = w;
+        sc.height = h;
+      }
+      const ctx = sc.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return null;
+      ctx.drawImage(video, 0, 0, w, h);
+      const data = ctx.getImageData(0, 0, w, h).data;
+      return { width: w, height: h, data: new Uint8ClampedArray(data) };
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!getCurrentFrameRef) return;
+    getCurrentFrameRef.current = () => {
+      if (isVideo) {
+        const cap = captureVideoImage(1920);
+        if (cap) return cap;
+      }
+      return renderParamsRef.current.source;
+    };
+    return () => {
+      getCurrentFrameRef.current = null;
+    };
+  }, [getCurrentFrameRef, isVideo, captureVideoImage]);
+
+  const drawFrameNow = useCallback((useLiveVideo: boolean) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const state = glStateRef.current;
+    const { lut: curLut, splitPos: curSplit, comparingOriginal: curOrig, source: curSrc } =
+      renderParamsRef.current;
+    const video = videoRef.current;
+    const canSampleVideo =
+      useLiveVideo && video && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0;
+
+    if (state) {
+      const { gl, program, srcTex, lutTex } = state;
+      if (canSampleVideo) {
+        if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+          canvas.width = video.videoWidth;
+          canvas.height = video.videoHeight;
+        }
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, srcTex);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+      }
+
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.useProgram(program);
+
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, srcTex);
+      gl.uniform1i(state.uSource, 0);
+
+      gl.activeTexture(gl.TEXTURE1);
+      if (state.mode === 'webgl2') {
+        gl.bindTexture((gl as WebGL2RenderingContext).TEXTURE_3D, lutTex);
+      } else {
+        gl.bindTexture(gl.TEXTURE_2D, lutTex);
+      }
+      gl.uniform1i(state.uLut, 1);
+
+      gl.uniform1f(state.uLutSize, curLut.size);
+      gl.uniform1f(state.uSplit, curSplit);
+      gl.uniform1i(state.uShowOriginal, curOrig ? 1 : 0);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      return;
+    }
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const activeImg = canSampleVideo ? captureVideoImage(960) ?? curSrc : curSrc;
+    if (canvas.width !== activeImg.width || canvas.height !== activeImg.height) {
+      canvas.width = activeImg.width;
+      canvas.height = activeImg.height;
+    }
+    const srcBytes = toRgbaBytes(activeImg);
+    if (curOrig) {
+      ctx.putImageData(
+        new ImageData(new Uint8ClampedArray(srcBytes), activeImg.width, activeImg.height),
+        0,
+        0
+      );
+      return;
+    }
+    const graded = applyLutCpu(activeImg, curLut);
+    const out = new Uint8ClampedArray(srcBytes);
+    const splitCol = Math.round(curSplit * activeImg.width);
+    const gradedBytes = graded.data as Uint8ClampedArray;
+    for (let y = 0; y < activeImg.height; y++) {
+      for (let x = splitCol; x < activeImg.width; x++) {
+        const p = (y * activeImg.width + x) * 4;
+        out[p] = gradedBytes[p]!;
+        out[p + 1] = gradedBytes[p + 1]!;
+        out[p + 2] = gradedBytes[p + 2]!;
+      }
+    }
+    ctx.putImageData(new ImageData(out, activeImg.width, activeImg.height), 0, 0);
+  }, [captureVideoImage]);
 
   useEffect(() => {
     const el = frameRef.current;
@@ -310,22 +474,40 @@ export function Viewport({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || useCpuCanvas) return;
+
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      cleanupGlState(glStateRef.current);
+      glStateRef.current = null;
+    };
+    const onContextRestored = () => {
+      setGlRestoreTick((t) => t + 1);
+    };
+    canvas.addEventListener('webglcontextlost', onContextLost);
+    canvas.addEventListener('webglcontextrestored', onContextRestored);
+
     if (!glStateRef.current) {
       const state = initGl(canvas);
       glStateRef.current = state;
       if (!state) {
         setUseCpuCanvas(true);
-      } else if (state.mode === 'webgl1-atlas' && lut.size * lut.size > state.maxTexSize) {
-        cleanupGlState(state);
-        glStateRef.current = null;
-        setUseCpuCanvas(true);
+      } else if (state.mode === 'webgl1-atlas') {
+        glMaxTexSizeRef.current = state.maxTexSize;
+        const curSize = renderParamsRef.current.lut.size;
+        if (curSize * curSize > state.maxTexSize) {
+          cleanupGlState(state);
+          glStateRef.current = null;
+          setUseCpuCanvas(true);
+        }
       }
     }
     return () => {
+      canvas.removeEventListener('webglcontextlost', onContextLost);
+      canvas.removeEventListener('webglcontextrestored', onContextRestored);
       cleanupGlState(glStateRef.current);
       glStateRef.current = null;
     };
-  }, [useCpuCanvas, lut.size]);
+  }, [useCpuCanvas, glRestoreTick]);
 
   useEffect(() => {
     const state = glStateRef.current;
@@ -333,9 +515,16 @@ export function Viewport({
       cleanupGlState(state);
       glStateRef.current = null;
       setUseCpuCanvas(true);
+    } else if (
+      useCpuCanvas &&
+      glMaxTexSizeRef.current !== null &&
+      lut.size * lut.size <= glMaxTexSizeRef.current
+    ) {
+      setUseCpuCanvas(false);
     }
-  }, [lut.size]);
+  }, [lut.size, useCpuCanvas]);
 
+  // Upload static source image (or poster while video loads)
   useEffect(() => {
     const canvas = canvasRef.current;
     const state = glStateRef.current;
@@ -364,8 +553,9 @@ export function Viewport({
       gl.UNSIGNED_BYTE,
       toRgbaBytes(source)
     );
-  }, [source, useCpuCanvas]);
+  }, [source, useCpuCanvas, glRestoreTick]);
 
+  // Upload 3D LUT texture whenever lut changes (< 0.4 ms on GPU)
   useEffect(() => {
     const state = glStateRef.current;
     if (!state) return;
@@ -445,62 +635,144 @@ export function Viewport({
         rgba8
       );
     }
-  }, [lut]);
+  }, [lut, useCpuCanvas, glRestoreTick]);
+
+  // Redraw immediately on any still / LUT / split / original change
+  useEffect(() => {
+    drawFrameNow(isVideo && videoReady);
+  }, [source, lut, splitPos, comparingOriginal, useCpuCanvas, glRestoreTick, isVideo, videoReady, drawFrameNow]);
+
+  // Manage hidden <video> element lifecycle & 60 fps WebGL2 loop
+  useEffect(() => {
+    setVideoReady(false);
+    setPlaying(false);
+    setCurrentTime(0);
+    setDuration(0);
+    setVideoDims(null);
+
+    if (!isVideo) return;
+    const video = videoRef.current;
+    if (!video) return;
+
+    let active = true;
+    video.muted = true;
+    video.loop = looping;
+    video.playsInline = true;
+    video.load();
+
+    const onLoadedMeta = () => {
+      if (!active) return;
+      if (video.videoWidth > 0 && video.videoHeight > 0) {
+        setVideoDims({ w: video.videoWidth, h: video.videoHeight });
+      }
+      if (Number.isFinite(video.duration)) setDuration(video.duration);
+    };
+    const onLoadedData = () => {
+      if (!active) return;
+      setVideoReady(true);
+      drawFrameNow(true);
+      void video.play().catch(() => {
+        if (active) setPlaying(false);
+      });
+    };
+    const onPlay = () => {
+      if (active) setPlaying(true);
+    };
+    const onPause = () => {
+      if (active) setPlaying(false);
+    };
+    const onSeeked = () => {
+      if (!active) return;
+      setCurrentTime(video.currentTime);
+      drawFrameNow(true);
+      if (onScopeFrame) {
+        const small = captureVideoImage(160);
+        if (small) onScopeFrame(small);
+      }
+    };
+    const onTimeUpdate = () => {
+      if (active) setCurrentTime(video.currentTime);
+    };
+
+    video.addEventListener('loadedmetadata', onLoadedMeta);
+    video.addEventListener('loadeddata', onLoadedData);
+    video.addEventListener('play', onPlay);
+    video.addEventListener('pause', onPause);
+    video.addEventListener('seeked', onSeeked);
+    video.addEventListener('timeupdate', onTimeUpdate);
+
+    return () => {
+      active = false;
+      video.pause();
+      video.removeEventListener('loadedmetadata', onLoadedMeta);
+      video.removeEventListener('loadeddata', onLoadedData);
+      video.removeEventListener('play', onPlay);
+      video.removeEventListener('pause', onPause);
+      video.removeEventListener('seeked', onSeeked);
+      video.removeEventListener('timeupdate', onTimeUpdate);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isVideo, videoKey]);
 
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const state = glStateRef.current;
+    const video = videoRef.current;
+    if (video) video.loop = looping;
+  }, [looping]);
 
-    if (state) {
-      const { gl, program, srcTex, lutTex } = state;
-      gl.viewport(0, 0, canvas.width, canvas.height);
-      gl.useProgram(program);
-
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, srcTex);
-      gl.uniform1i(state.uSource, 0);
-
-      gl.activeTexture(gl.TEXTURE1);
-      if (state.mode === 'webgl2') {
-        gl.bindTexture((gl as WebGL2RenderingContext).TEXTURE_3D, lutTex);
-      } else {
-        gl.bindTexture(gl.TEXTURE_2D, lutTex);
+  // 60 fps requestAnimationFrame upload while playing + throttled ~12 fps scope sample
+  useEffect(() => {
+    if (!isVideo || !playing) return;
+    let rafId = 0;
+    let lastScopeMs = 0;
+    const tick = (now: number) => {
+      drawFrameNow(true);
+      if (onScopeFrame && now - lastScopeMs > 85) {
+        lastScopeMs = now;
+        const video = videoRef.current;
+        if (video && video.readyState >= 2 && video.videoWidth > 0) {
+          let sc = scopeCanvasRef.current;
+          if (!sc) {
+            sc = document.createElement('canvas');
+            sc.width = 160;
+            sc.height = 100;
+            scopeCanvasRef.current = sc;
+          }
+          const ctx = sc.getContext('2d', { willReadFrequently: true });
+          if (ctx) {
+            ctx.drawImage(video, 0, 0, 160, 100);
+            const px = ctx.getImageData(0, 0, 160, 100).data;
+            onScopeFrame({ width: 160, height: 100, data: new Uint8ClampedArray(px) });
+          }
+        }
       }
-      gl.uniform1i(state.uLut, 1);
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [isVideo, playing, drawFrameNow, onScopeFrame]);
 
-      gl.uniform1f(state.uLutSize, lut.size);
-      gl.uniform1f(state.uSplit, splitPos);
-      gl.uniform1i(state.uShowOriginal, comparingOriginal ? 1 : 0);
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-      return;
+  const togglePlay = useCallback(() => {
+    const video = videoRef.current;
+    if (!video || !isVideo) return;
+    if (video.paused) {
+      void video.play().catch(() => setPlaying(false));
+    } else {
+      video.pause();
     }
+  }, [isVideo]);
 
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    const srcBytes = toRgbaBytes(source);
-    if (comparingOriginal) {
-      ctx.putImageData(
-        new ImageData(new Uint8ClampedArray(srcBytes), source.width, source.height),
-        0,
-        0
-      );
-      return;
-    }
-    const graded = applyLutCpu(source, lut);
-    const out = new Uint8ClampedArray(srcBytes);
-    const splitCol = Math.round(splitPos * source.width);
-    const gradedBytes = graded.data as Uint8ClampedArray;
-    for (let y = 0; y < source.height; y++) {
-      for (let x = splitCol; x < source.width; x++) {
-        const p = (y * source.width + x) * 4;
-        out[p] = gradedBytes[p]!;
-        out[p + 1] = gradedBytes[p + 1]!;
-        out[p + 2] = gradedBytes[p + 2]!;
-      }
-    }
-    ctx.putImageData(new ImageData(out, source.width, source.height), 0, 0);
-  }, [source, lut, splitPos, comparingOriginal, useCpuCanvas]);
+  useEffect(() => {
+    if (!isVideo) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || e.repeat) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || tag === 'BUTTON') return;
+      e.preventDefault();
+      togglePlay();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isVideo, togglePlay]);
 
   function updateSplitFromClientX(clientX: number) {
     const el = wrapRef.current;
@@ -511,19 +783,20 @@ export function Viewport({
     onSplitChange(next);
   }
 
+  const dispW = isVideo && videoDims ? videoDims.w : source.width;
+  const dispH = isVideo && videoDims ? videoDims.h : source.height;
   let wrapStyle: { width?: number; height?: number } | undefined;
-  if (frameBox.w > 0 && frameBox.h > 0 && source.width > 2 && source.height > 2) {
-    const scale = Math.min(frameBox.w / source.width, frameBox.h / source.height);
+  if (frameBox.w > 0 && frameBox.h > 0 && dispW > 2 && dispH > 2) {
+    const scale = Math.min(frameBox.w / dispW, frameBox.h / dispH);
     wrapStyle = {
-      width: Math.max(1, Math.floor(source.width * scale)),
-      height: Math.max(1, Math.floor(source.height * scale)),
+      width: Math.max(1, Math.floor(dispW * scale)),
+      height: Math.max(1, Math.floor(dispH * scale)),
     };
   }
 
   return (
     <div
-      ref={frameRef}
-      className="viewport-frame"
+      className="viewport-column"
       onDragOver={(e) => {
         e.preventDefault();
         setDraggingOver(true);
@@ -535,82 +808,167 @@ export function Viewport({
         e.preventDefault();
         setDraggingOver(false);
         const file = e.dataTransfer.files?.[0];
-        if (file && file.type.startsWith('image/')) {
-          onDropImageFile(file);
+        if (
+          file &&
+          (file.type.startsWith('image/') ||
+            file.type.startsWith('video/') ||
+            /\.(png|jpe?g|webp|avif|mp4|m4v|webm|mov|mkv)$/i.test(file.name))
+        ) {
+          onDropFile(file);
         }
       }}
     >
-      <div
-        ref={wrapRef}
-        className="viewport-canvas-wrap"
-        style={wrapStyle}
-        onPointerDown={(e) => {
-          draggingSplitRef.current = true;
-          e.currentTarget.setPointerCapture(e.pointerId);
-          updateSplitFromClientX(e.clientX);
-        }}
-        onPointerMove={(e) => {
-          if (!draggingSplitRef.current) return;
-          updateSplitFromClientX(e.clientX);
-        }}
-        onPointerUp={(e) => {
-          draggingSplitRef.current = false;
-          if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-            e.currentTarget.releasePointerCapture(e.pointerId);
-          }
-        }}
-        onPointerCancel={() => {
-          draggingSplitRef.current = false;
-        }}
-      >
-        <canvas
-          key={useCpuCanvas ? 'cpu-2d' : 'webgl'}
-          ref={canvasRef}
-          className="viewport-canvas"
-          aria-label="Color grading preview"
-        />
-        {!comparingOriginal && (
+      {isVideo && (
+        <video
+          key={videoKey}
+          ref={videoRef}
+          className="sr-only-video"
+          muted
+          playsInline
+          loop={looping}
+          preload="auto"
+        >
+          {videoSources!.map((track) => (
+            <source key={track.src} src={track.src} type={track.type} />
+          ))}
+        </video>
+      )}
+
+      <div ref={frameRef} className="viewport-frame">
+        <div
+          ref={wrapRef}
+          className="viewport-canvas-wrap"
+          style={wrapStyle}
+          onPointerDown={(e) => {
+            draggingSplitRef.current = true;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            updateSplitFromClientX(e.clientX);
+          }}
+          onPointerMove={(e) => {
+            if (!draggingSplitRef.current) return;
+            updateSplitFromClientX(e.clientX);
+          }}
+          onPointerUp={(e) => {
+            draggingSplitRef.current = false;
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId);
+            }
+          }}
+          onPointerCancel={() => {
+            draggingSplitRef.current = false;
+          }}
+        >
+          <canvas
+            key={useCpuCanvas ? 'cpu-2d' : 'webgl'}
+            ref={canvasRef}
+            className="viewport-canvas"
+            aria-label="Color grading preview"
+          />
+          {!comparingOriginal && (
+            <button
+              type="button"
+              className="split-handle"
+              style={{ left: `${splitPos * 100}%` }}
+              role="slider"
+              aria-label="Before and after split"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(splitPos * 100)}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                onSplitChange(0.5);
+              }}
+              onKeyDown={(e) => {
+                const step = e.shiftKey ? 0.1 : 0.02;
+                if (e.key === 'ArrowLeft') {
+                  e.preventDefault();
+                  onSplitChange(Math.max(0, splitPos - step));
+                } else if (e.key === 'ArrowRight') {
+                  e.preventDefault();
+                  onSplitChange(Math.min(1, splitPos + step));
+                } else if (e.key === 'Home') {
+                  e.preventDefault();
+                  onSplitChange(0);
+                } else if (e.key === 'End') {
+                  e.preventDefault();
+                  onSplitChange(1);
+                }
+              }}
+            >
+              <span className="split-line" aria-hidden="true" />
+              <span className="split-knob" aria-hidden="true">
+                <WipeArrowsIcon size={12} />
+              </span>
+            </button>
+          )}
+          {comparingOriginal && <span className="split-tag">Original</span>}
+          {attribution && <span className="attrib-pill">{attribution}</span>}
+        </div>
+        {draggingOver && <div className="drop-overlay">Drop image or MP4 / WebM video</div>}
+      </div>
+
+      {isVideo && (
+        <div className="transport-bar" role="region" aria-label="Video playback">
           <button
             type="button"
-            className="split-handle"
-            style={{ left: `${splitPos * 100}%` }}
-            role="slider"
-            aria-label="Before and after split"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round(splitPos * 100)}
-            onDoubleClick={(e) => {
-              e.stopPropagation();
-              onSplitChange(0.5);
-            }}
-            onKeyDown={(e) => {
-              const step = e.shiftKey ? 0.1 : 0.02;
-              if (e.key === 'ArrowLeft') {
-                e.preventDefault();
-                onSplitChange(Math.max(0, splitPos - step));
-              } else if (e.key === 'ArrowRight') {
-                e.preventDefault();
-                onSplitChange(Math.min(1, splitPos + step));
-              } else if (e.key === 'Home') {
-                e.preventDefault();
-                onSplitChange(0);
-              } else if (e.key === 'End') {
-                e.preventDefault();
-                onSplitChange(1);
+            className="icon-btn icon-btn-sm"
+            aria-label={playing ? 'Pause video' : 'Play video'}
+            title={playing ? 'Pause (Space)' : 'Play (Space)'}
+            onClick={togglePlay}
+          >
+            {playing ? <PauseIcon size={13} /> : <PlayIcon size={13} />}
+          </button>
+
+          <span className="timecode" aria-live="off">
+            {formatTimecode(currentTime)} / {formatTimecode(duration)}
+          </span>
+
+          <input
+            type="range"
+            className="transport-scrubber"
+            aria-label="Video timeline"
+            min={0}
+            max={duration > 0 ? duration : 1}
+            step={0.02}
+            value={Math.min(currentTime, duration > 0 ? duration : 1)}
+            onChange={(e) => {
+              const t = Number(e.target.value);
+              setCurrentTime(t);
+              const video = videoRef.current;
+              if (video && Number.isFinite(t)) {
+                video.currentTime = t;
               }
             }}
+          />
+
+          <button
+            type="button"
+            className={`icon-btn icon-btn-sm ${looping ? 'is-active' : ''}`}
+            aria-label="Toggle video loop"
+            aria-pressed={looping}
+            title="Loop playback"
+            onClick={() => setLooping((v) => !v)}
           >
-            <span className="split-line" aria-hidden="true" />
-            <span className="split-knob" aria-hidden="true">
-              <WipeArrowsIcon size={12} />
-            </span>
+            <LoopIcon size={13} />
           </button>
-        )}
-        {comparingOriginal && (
-          <span className="split-tag">Original</span>
-        )}
-      </div>
-      {draggingOver && <div className="drop-overlay">Drop image</div>}
+
+          {onFitVideoFrame && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              aria-label="Fit LUT from current video frame"
+              title="Re-fit 3D LUT using this exact video frame"
+              onClick={() => {
+                const captured = captureVideoImage(960);
+                if (captured) onFitVideoFrame(captured);
+              }}
+            >
+              <CameraIcon size={13} />
+              Fit Frame
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

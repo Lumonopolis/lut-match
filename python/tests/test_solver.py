@@ -3,7 +3,7 @@ import pytest
 
 from lut_match.color import _M_SGAMUT3CINE_TO_REC709, apply_idt, ciede2000, rgb_to_lab, srgb_to_linear, srgb_to_oklab
 from lut_match.io import apply_lut, identity_lut, inspect_lut
-from lut_match.solver import _is_paired_shot, solve_lut
+from lut_match.solver import ColoristTrim, _is_paired_shot, apply_colorist_trim, solve_lut
 
 
 def _synthetic_photo(seed: int, tint: tuple[float, float, float] = (1.0, 1.0, 1.0)) -> np.ndarray:
@@ -285,3 +285,91 @@ def test_hue_harmonic_captures_selective_filmic_hue_shift():
     de_id = float(np.mean(ciede2000(rgb_to_lab(test_rgb), rgb_to_lab(gt))))
     assert de_rec < 1.2, f"Expected selective hue-harmonic paired recovery dE00 < 1.2, got {de_rec:.3f}"
     assert de_rec < de_id * 0.35
+
+
+def test_colorist_trim_identity_directionality_and_zero_inversions():
+    ident = identity_lut(33)
+    # Identity trim is an exact no-op
+    noop = apply_colorist_trim(ident, ColoristTrim())
+    assert np.allclose(noop, ident, atol=1e-12)
+
+    # Strong 3-way split-toning + primary trim still maintains 0 inversions
+    trim = ColoristTrim(
+        exposure=0.25,
+        contrast=0.35,
+        temp=0.45,
+        tint=-0.20,
+        saturation=1.25,
+        hue_shift_deg=8.0,
+        shadow_tint=(-0.04, -0.05),
+        mid_tint=(0.01, 0.02),
+        high_tint=(0.03, 0.05),
+        toe_lift=0.06,
+        shoulder_rolloff=0.08,
+    )
+    trimmed = apply_colorist_trim(ident, trim, enforce_monotone=True)
+    assert inspect_lut(trimmed)["inversion_count"] == 0
+    # Warm temp + warm highlight tint raises R relative to B at bright mid-gray (0.75, 0.75, 0.75)
+    hi_node = trimmed[24, 24, 24]
+    assert hi_node[0] > hi_node[2]
+    # Pure black stays near neutral (end-fade guards black/white endpoints)
+    assert float(np.max(np.abs(trimmed[0, 0, 0] - np.mean(trimmed[0, 0, 0])))) < 0.01
+
+    # Also works cleanly integrated inside solve_lut
+    src = _synthetic_photo(seed=401)
+    ref = _synthetic_photo(seed=402, tint=(0.9, 1.0, 1.1))
+    lut_with_trim = solve_lut(src, ref, size=17, trim=trim)
+    assert inspect_lut(lut_with_trim)["inversion_count"] == 0
+
+
+def test_solver_nan_constant_empty_and_extreme_trim_guards():
+    # 1) Constant (0.5, 0.5, 0.5) source & reference must stay near identity (no log-lift collapse)
+    const_gray = np.full((16, 16, 3), 0.5, dtype=np.float64)
+    lut_const = solve_lut(const_gray, const_gray, size=17)
+    assert inspect_lut(lut_const)["inversion_count"] == 0
+    assert float(np.max(np.abs(lut_const - identity_lut(17)))) < 0.02
+
+    # 2) Float image containing NaN / +Inf / -Inf is sanitized cleanly
+    dirty_src = _synthetic_photo(seed=501).copy()
+    dirty_src[0, 0, :] = [np.nan, np.inf, -np.inf]
+    dirty_ref = _synthetic_photo(seed=502).copy()
+    dirty_ref[1, 1, 0] = np.nan
+    lut_clean = solve_lut(dirty_src, dirty_ref, size=17)
+    assert np.all(np.isfinite(lut_clean))
+    assert inspect_lut(lut_clean)["inversion_count"] == 0
+
+    # 3) Non-finite options & trim values are rejected explicitly
+    with pytest.raises(ValueError):
+        solve_lut(const_gray, const_gray, size=17, strength=float("nan"))
+    with pytest.raises(ValueError):
+        solve_lut(const_gray, const_gray, size=17, skin_protect=float("inf"))
+    with pytest.raises(ValueError):
+        apply_colorist_trim(identity_lut(17), ColoristTrim(exposure=float("nan")))
+    with pytest.raises(ValueError):
+        solve_lut(np.zeros((0, 0, 3)), const_gray, size=17)
+
+    # 4) Non-finite LUT rejected by inspect_lut and apply_colorist_trim
+    bad_lut = identity_lut(17)
+    bad_lut[0, 0, 0, 0] = np.nan
+    with pytest.raises(ValueError):
+        inspect_lut(bad_lut)
+    with pytest.raises(ValueError):
+        apply_colorist_trim(bad_lut, ColoristTrim(exposure=0.1))
+
+    # 5) Simultaneous extreme positive & negative ColoristTrim corners maintain 0 inversions
+    for sign in (1.0, -1.0):
+        ext = ColoristTrim(
+            exposure=sign * 1.0,
+            contrast=sign * 0.5,
+            temp=sign * 1.0,
+            tint=-sign * 1.0,
+            saturation=2.0 if sign > 0 else 0.0,
+            hue_shift_deg=sign * 30.0,
+            shadow_tint=(sign * 0.12, -sign * 0.12),
+            mid_tint=(-sign * 0.12, sign * 0.12),
+            high_tint=(sign * 0.12, sign * 0.12),
+            toe_lift=sign * 0.15,
+            shoulder_rolloff=-sign * 0.15,
+        )
+        out = apply_colorist_trim(identity_lut(17), ext, enforce_monotone=True)
+        assert inspect_lut(out)["inversion_count"] == 0

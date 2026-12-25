@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  applyColoristTrim,
+  applyLutCpu,
   fitLut,
   generateHaldClut,
+  isIdentityTrim,
   serializeCube,
+  serializeXmpProfile,
+  type ColoristTrim,
   type IdtName,
   type ImageDataLike,
   type Lut3D,
@@ -11,13 +16,14 @@ import {
 } from 'lut-match-core';
 import { Viewport } from './components/Viewport';
 import { Scopes, type ScopeMode } from './components/Scopes';
+import { TrimPanel } from './components/TrimPanel';
 import {
-  ChevronDownIcon,
+  CheckIcon,
   CloseIcon,
+  CopyIcon,
   CubeMarkIcon,
   DownloadIcon,
   EyeIcon,
-  GridCubeIcon,
   MoonIcon,
   PlusIcon,
   ScopeIcon,
@@ -35,21 +41,29 @@ import {
 interface RefEntry {
   id: string;
   label: string;
+  badge?: string;
   image: ImageDataLike;
   previewUrl: string;
   isCustom?: boolean;
 }
 
+type RailTab = 'match' | 'trim' | 'export';
+
 const IDT_OPTIONS: { value: IdtName; label: string }[] = [
-  { value: 'srgb', label: 'sRGB / Resolve CST' },
+  { value: 'srgb', label: 'sRGB / Display' },
   { value: 'rec709', label: 'Rec.709' },
   { value: 'apple-log', label: 'Apple Log' },
-  { value: 'slog3', label: 'S-Log3' },
-  { value: 'vlog', label: 'V-Log' },
-  { value: 'clog3', label: 'C-Log3' },
+  { value: 'slog3', label: 'Sony S-Log3' },
+  { value: 'vlog', label: 'Panasonic V-Log' },
+  { value: 'clog3', label: 'Canon C-Log3' },
 ];
 
 const MAX_REFS = 5;
+const EMPTY_TRIM: ColoristTrim = {};
+
+function isVideoFile(file: File): boolean {
+  return file.type.startsWith('video/') || /\.(mp4|m4v|webm|mov|mkv)$/i.test(file.name);
+}
 
 async function decodeImageFile(file: File, maxDim = 1280): Promise<SampleAsset> {
   const url = URL.createObjectURL(file);
@@ -76,11 +90,71 @@ async function decodeImageFile(file: File, maxDim = 1280): Promise<SampleAsset> 
     return {
       id: `upload-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       label: file.name.replace(/\.[^.]+$/, ''),
-      image: { width, height, data: imgData.data },
+      kind: 'image',
+      image: { width, height, data: new Uint8ClampedArray(imgData.data) },
       previewUrl: canvas.toDataURL('image/jpeg', 0.86),
     };
   } finally {
     URL.revokeObjectURL(url);
+  }
+}
+
+async function decodeVideoFile(file: File, maxDim = 960): Promise<SampleAsset> {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const video = document.createElement('video');
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = 'auto';
+    video.src = objectUrl;
+
+    await new Promise<void>((resolve, reject) => {
+      const timer = window.setTimeout(() => {
+        cleanup();
+        reject(new Error(`Timed out decoding video ${file.name}`));
+      }, 12000);
+      const cleanup = () => {
+        window.clearTimeout(timer);
+        video.onloadeddata = null;
+        video.onerror = null;
+      };
+      video.onloadeddata = () => {
+        cleanup();
+        resolve();
+      };
+      video.onerror = () => {
+        cleanup();
+        reject(new Error(`Failed to decode video ${file.name}`));
+      };
+    });
+
+    const vw = video.videoWidth || 640;
+    const vh = video.videoHeight || 360;
+    const scale = Math.min(1, maxDim / Math.max(vw, vh));
+    const width = Math.max(1, Math.round(vw * scale));
+    const height = Math.max(1, Math.round(vh * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('2D canvas context unavailable');
+    ctx.drawImage(video, 0, 0, width, height);
+    const imgData = ctx.getImageData(0, 0, width, height);
+
+    return {
+      id: `upload-vid-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      label: file.name.replace(/\.[^.]+$/, ''),
+      badge: 'VID',
+      kind: 'video',
+      videoSources: [{ src: objectUrl, type: file.type || 'video/mp4' }],
+      objectUrl,
+      image: { width, height, data: new Uint8ClampedArray(imgData.data) },
+      previewUrl: canvas.toDataURL('image/jpeg', 0.84),
+    };
+  } catch (err) {
+    URL.revokeObjectURL(objectUrl);
+    throw err;
   }
 }
 
@@ -120,31 +194,52 @@ export function App() {
   const [refPresets, setRefPresets] = useState<SampleAsset[]>([]);
   const [sourceAsset, setSourceAsset] = useState<SampleAsset>(LOADING_ASSET);
   const [references, setReferences] = useState<RefEntry[]>([]);
+  const [liveScopeSource, setLiveScopeSource] = useState<ImageDataLike | null>(null);
 
+  const [railTab, setRailTab] = useState<RailTab>('match');
   const [idt, setIdt] = useState<IdtName>('srgb');
   const [mode, setMode] = useState<TransferMode>('balanced');
   const [gridSize, setGridSize] = useState<LutSize>(33);
   const [strength, setStrength] = useState(1.0);
   const [skinProtect, setSkinProtect] = useState(0.5);
-  const [highlightRolloff, setHighlightRolloff] = useState(0.10);
+  const [highlightRolloff, setHighlightRolloff] = useState(0.08);
   const [shadowLift, setShadowLift] = useState(0.0);
   const [smoothness, setSmoothness] = useState(0.35);
+  const [trim, setTrim] = useState<ColoristTrim>(EMPTY_TRIM);
 
   const [splitPos, setSplitPos] = useState(0.5);
   const [comparingOriginal, setComparingOriginal] = useState(false);
   const [holdingKey, setHoldingKey] = useState(false);
-  const [showScopes, setShowScopes] = useState(false);
-  const [scopeMode, setScopeMode] = useState<ScopeMode>('vectorscope');
+  const [showScopes, setShowScopes] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 900 : true
+  );
+  const [scopeMode, setScopeMode] = useState<ScopeMode>('cube3d');
   const [mobileSheet, setMobileSheet] = useState<'none' | 'controls' | 'source'>('none');
+  const [copiedCmd, setCopiedCmd] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const sourceInputRef = useRef<HTMLInputElement | null>(null);
   const refInputRef = useRef<HTMLInputElement | null>(null);
   const sheetTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const getCurrentFrameRef = useRef<(() => ImageDataLike) | null>(null);
+  const mountedRef = useRef(true);
+  const uploadGenRef = useRef(0);
+  const customObjectUrlRef = useRef<string | null>(null);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (customObjectUrlRef.current) {
+        URL.revokeObjectURL(customObjectUrlRef.current);
+        customObjectUrlRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -165,10 +260,16 @@ export function App() {
     };
   }, []);
 
-  const { lut, inversionCount } = useMemo(() => {
+  // Reset live video scope buffer when switching source
+  useEffect(() => {
+    setLiveScopeSource(null);
+  }, [sourceAsset.id]);
+
+  // Step 1: Fit base 3D LUT (~28 ms, cached while dragging Trim wheels!)
+  const baseLut = useMemo<Lut3D>(() => {
     const activeRefs =
       references.length > 0 ? references : refPresets[0] ? [refPresets[0]] : [LOADING_ASSET];
-    const solved: Lut3D = fitLut({
+    return fitLut({
       source: sourceAsset.image,
       references: activeRefs.map((r) => r.image),
       size: gridSize,
@@ -181,10 +282,6 @@ export function App() {
       idt,
       title: `lut-match ${sourceAsset.label}`,
     });
-    return {
-      lut: solved,
-      inversionCount: solved.diagnostics?.inversionCount ?? 0,
-    };
   }, [
     sourceAsset,
     references,
@@ -199,16 +296,62 @@ export function App() {
     idt,
   ]);
 
+  // Step 2: Bake live 3-way Colorist Trim in <2 ms at 60 fps
+  const { lut, inversionCount } = useMemo(() => {
+    const trimmed = isIdentityTrim(trim)
+      ? baseLut
+      : applyColoristTrim(baseLut, trim, idt === 'srgb' || idt === 'rec709');
+    return {
+      lut: trimmed,
+      inversionCount: trimmed.diagnostics?.inversionCount ?? 0,
+    };
+  }, [baseLut, trim, idt]);
+
+  const handleSelectSource = useCallback(
+    (sample: SampleAsset) => {
+      uploadGenRef.current += 1;
+      setSourceAsset(sample);
+      if (sample.defaultIdt) {
+        setIdt(sample.defaultIdt);
+      }
+      if (sample.recommendedRefId) {
+        const match = refPresets.find((r) => r.id === sample.recommendedRefId);
+        if (match) setReferences([match]);
+      }
+      if (mobileSheet === 'source') setMobileSheet('none');
+    },
+    [refPresets, mobileSheet]
+  );
+
   const handleLoadSourceFile = useCallback(async (file: File) => {
+    const gen = ++uploadGenRef.current;
     try {
       setErrorMsg(null);
-      const asset = await decodeImageFile(file);
+      const asset = isVideoFile(file)
+        ? await decodeVideoFile(file)
+        : await decodeImageFile(file);
+      if (!mountedRef.current || gen !== uploadGenRef.current) {
+        if (asset.objectUrl) URL.revokeObjectURL(asset.objectUrl);
+        return;
+      }
+      if (customObjectUrlRef.current && customObjectUrlRef.current !== asset.objectUrl) {
+        URL.revokeObjectURL(customObjectUrlRef.current);
+      }
+      customObjectUrlRef.current = asset.objectUrl ?? null;
       setCustomSource(asset);
       setSourceAsset(asset);
       setMobileSheet('none');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to load source image');
+      if (!mountedRef.current || gen !== uploadGenRef.current) return;
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to load source media');
     }
+  }, []);
+
+  const handleFitVideoFrame = useCallback((frame: ImageDataLike) => {
+    setSourceAsset((prev) => ({
+      ...prev,
+      image: frame,
+    }));
   }, []);
 
   const handleAddReferenceFiles = useCallback(async (files: FileList | null) => {
@@ -240,11 +383,28 @@ export function App() {
     });
   }, []);
 
+  const slug = useMemo(
+    () =>
+      `lut-match-${gridSize}-${idt}`.replace(/[^a-z0-9_-]+/gi, '-').toLowerCase(),
+    [gridSize, idt]
+  );
+
   const handleDownloadCube = useCallback(() => {
     const text = serializeCube(lut);
     const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
-    triggerDownload(blob, `lut-match-${gridSize}-${idt}.cube`);
-  }, [lut, gridSize, idt]);
+    triggerDownload(blob, `${slug}.cube`);
+  }, [lut, slug]);
+
+  const handleDownloadXmp = useCallback(() => {
+    const activeLook = references[0]?.label ?? 'Film Look';
+    const xml = serializeXmpProfile(lut, {
+      title: `${activeLook} (${idt})`,
+      group: 'lut-match',
+      description: `Fitted by lut-match (${mode}, ${idt})`,
+    });
+    const blob = new Blob([xml], { type: 'application/rdf+xml;charset=utf-8' });
+    triggerDownload(blob, `${slug}.xmp`);
+  }, [lut, references, idt, mode, slug]);
 
   const handleDownloadHald = useCallback(() => {
     const hald = generateHaldClut(lut);
@@ -263,6 +423,44 @@ export function App() {
     }, 'image/png');
   }, [lut, idt]);
 
+  const handleDownloadFrame = useCallback(() => {
+    const activeFrame = getCurrentFrameRef.current?.() ?? sourceAsset.image;
+    const graded = applyLutCpu(activeFrame, lut);
+    const canvas = document.createElement('canvas');
+    canvas.width = graded.width;
+    canvas.height = graded.height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const bytes =
+      graded.data instanceof Uint8ClampedArray
+        ? new Uint8ClampedArray(graded.data)
+        : new Uint8ClampedArray(
+            Array.from(graded.data, (v) => Math.round(Math.max(0, Math.min(1, v)) * 255))
+          );
+    ctx.putImageData(new ImageData(bytes, graded.width, graded.height), 0, 0);
+    canvas.toBlob((blob) => {
+      if (blob) triggerDownload(blob, `graded-${sourceAsset.id}.png`);
+    }, 'image/png');
+  }, [lut, sourceAsset]);
+
+  const ffmpegSnippet = `ffmpeg -i input.mp4 -vf "lut3d=file=${slug}.cube:interp=tetrahedral" -c:a copy graded.mp4`;
+
+  const handleCopyFfmpeg = useCallback(() => {
+    if (!navigator.clipboard?.writeText) {
+      setErrorMsg('Clipboard copy is unavailable in this browser context');
+      return;
+    }
+    void navigator.clipboard
+      .writeText(ffmpegSnippet)
+      .then(() => {
+        setCopiedCmd(true);
+        setTimeout(() => setCopiedCmd(false), 1800);
+      })
+      .catch(() => {
+        setErrorMsg('Clipboard copy was blocked by browser permissions');
+      });
+  }, [ffmpegSnippet]);
+
   const closeSheet = useCallback(() => {
     setMobileSheet('none');
     sheetTriggerRef.current?.focus();
@@ -271,6 +469,8 @@ export function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === '\\' && !e.repeat) {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
         setHoldingKey(true);
       } else if (e.key === 'Escape' && mobileSheet !== 'none') {
         closeSheet();
@@ -281,11 +481,14 @@ export function App() {
         setHoldingKey(false);
       }
     };
+    const onBlur = () => setHoldingKey(false);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
     };
   }, [closeSheet, mobileSheet]);
 
@@ -293,6 +496,8 @@ export function App() {
   const splitActive = splitPos > 0.01 && splitPos < 0.99;
   const customRefs = references.filter((r) => r.isCustom);
   const allSources = customSource ? [customSource, ...sourceSamples] : sourceSamples;
+  const trimDirty = !isIdentityTrim(trim);
+  const scopeInput = liveScopeSource ?? sourceAsset.image;
 
   const toggleSplitView = () => {
     setComparingOriginal(false);
@@ -300,7 +505,7 @@ export function App() {
   };
 
   const renderSourceThumbs = () => (
-    <div className="thumb-strip" role="group" aria-label="Source frame">
+    <div className="thumb-strip" role="group" aria-label="Source media">
       {allSources.map((sample) => {
         const active = sourceAsset.id === sample.id;
         return (
@@ -311,20 +516,18 @@ export function App() {
             aria-label={`Source: ${sample.label}`}
             aria-pressed={active}
             title={sample.label}
-            onClick={() => {
-              setSourceAsset(sample);
-              if (mobileSheet === 'source') setMobileSheet('none');
-            }}
+            onClick={() => handleSelectSource(sample)}
           >
             <img src={sample.previewUrl} alt="" />
+            {sample.badge && <span className="thumb-badge">{sample.badge}</span>}
           </button>
         );
       })}
       <button
         type="button"
         className="thumb-btn thumb-add"
-        aria-label="Upload source image"
-        title="Upload source image"
+        aria-label="Upload source image or video"
+        title="Upload photo or MP4/WebM video"
         onClick={() => sourceInputRef.current?.click()}
       >
         <UploadIcon size={15} />
@@ -347,6 +550,7 @@ export function App() {
             onClick={() => handleTogglePresetRef(preset)}
           >
             <img src={preset.previewUrl} alt="" />
+            {preset.badge && <span className="thumb-badge">{preset.badge}</span>}
           </button>
         );
       })}
@@ -399,6 +603,7 @@ export function App() {
           <div className="rail-group">
             <div className="group-head">
               <span className="group-label">Source</span>
+              <span className="count-tag">{sourceAsset.label}</span>
             </div>
             {renderSourceThumbs()}
           </div>
@@ -406,70 +611,110 @@ export function App() {
           <div className="rail-group">
             <div className="group-head">
               <span className="group-label">Look</span>
-              {references.length > 1 && <span className="count-tag">{references.length}/5</span>}
+              <span className="count-tag">
+                {references.length > 1 ? `${references.length}/5` : references[0]?.label ?? ''}
+              </span>
             </div>
             {renderLookThumbs()}
-          </div>
-
-          <div className="rail-group">
-            <div className="segmented segmented-fill" role="group" aria-label="Transfer mode">
-              {(['balanced', 'creative'] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  aria-pressed={mode === m}
-                  className={`segmented-btn ${mode === m ? 'is-active' : ''}`}
-                  onClick={() => setMode(m)}
-                >
-                  {m === 'balanced' ? 'Balanced' : 'Creative'}
-                </button>
-              ))}
-            </div>
           </div>
         </>
       )}
 
-      <div className="rail-group">
-        <SliderControl
-          id="slider-strength"
-          label="Strength"
-          value={strength}
-          min={0}
-          max={1}
-          step={0.01}
-          defaultValue={1.0}
-          format={(v) => `${Math.round(v * 100)}%`}
-          onChange={setStrength}
-        />
-        <SliderControl
-          id="slider-skin"
-          label="Skin"
-          value={skinProtect}
-          min={0}
-          max={1}
-          step={0.01}
-          defaultValue={0.5}
-          format={(v) => `${Math.round(v * 100)}%`}
-          onChange={setSkinProtect}
-        />
-      </div>
-
-      <details
-        className="rail-details"
-        onToggle={(e) => {
-          if (e.currentTarget.open) {
-            e.currentTarget.scrollIntoView({ behavior: 'instant', block: 'nearest' });
-          }
+      <div
+        className="segmented segmented-fill"
+        role="tablist"
+        aria-label="Grading section"
+        onKeyDown={(e) => {
+          if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+          e.preventDefault();
+          const tabs: readonly RailTab[] = ['match', 'trim', 'export'];
+          const cur = tabs.indexOf(railTab);
+          const next = (cur + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+          setRailTab(tabs[next]!);
+          const btns = e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+          btns[next]?.focus();
         }}
       >
-        <summary className="details-summary">
-          <span className="details-title">
-            <SlidersIcon size={14} />
-            Refine
-          </span>
-          <ChevronDownIcon className="details-chevron" size={14} />
-        </summary>
-        <div className="details-body">
+        {(
+          [
+            ['match', 'Match'],
+            ['trim', trimDirty ? 'Trim •' : 'Trim'],
+            ['export', 'Export'],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            id={`${inMobileSheet ? 'm' : 'd'}-tab-${id}`}
+            type="button"
+            role="tab"
+            aria-selected={railTab === id}
+            aria-controls={`${inMobileSheet ? 'm' : 'd'}-panel-${id}`}
+            tabIndex={railTab === id ? 0 : -1}
+            className={`segmented-btn ${railTab === id ? 'is-active' : ''}`}
+            onClick={() => setRailTab(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {railTab === 'match' && (
+        <div
+          id={`${inMobileSheet ? 'm' : 'd'}-panel-match`}
+          role="tabpanel"
+          aria-labelledby={`${inMobileSheet ? 'm' : 'd'}-tab-match`}
+          className="rail-group"
+        >
+          <div className="segmented segmented-fill" role="group" aria-label="Transfer mode">
+            {(['balanced', 'creative'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                aria-pressed={mode === m}
+                className={`segmented-btn ${mode === m ? 'is-active' : ''}`}
+                onClick={() => setMode(m)}
+              >
+                {m === 'balanced' ? 'Balanced' : 'Creative'}
+              </button>
+            ))}
+          </div>
+
+          <select
+            id="idt-select"
+            className="select-input"
+            aria-label="Input color space"
+            value={idt}
+            onChange={(e) => setIdt(e.target.value as IdtName)}
+          >
+            {IDT_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                IDT: {opt.label}
+              </option>
+            ))}
+          </select>
+
+          <SliderControl
+            id="slider-strength"
+            label="Strength"
+            value={strength}
+            min={0}
+            max={1}
+            step={0.01}
+            defaultValue={1.0}
+            format={(v) => `${Math.round(v * 100)}%`}
+            onChange={setStrength}
+          />
+          <SliderControl
+            id="slider-skin"
+            label="Skin Protect"
+            value={skinProtect}
+            min={0}
+            max={1}
+            step={0.01}
+            defaultValue={0.5}
+            format={(v) => `${Math.round(v * 100)}%`}
+            onChange={setSkinProtect}
+          />
           <SliderControl
             id="slider-rolloff"
             label="Highlights"
@@ -477,7 +722,7 @@ export function App() {
             min={0}
             max={1}
             step={0.01}
-            defaultValue={0.10}
+            defaultValue={0.08}
             format={(v) => `${Math.round(v * 100)}%`}
             onChange={setHighlightRolloff}
           />
@@ -498,7 +743,7 @@ export function App() {
           />
           <SliderControl
             id="slider-smooth"
-            label="Smooth"
+            label="Smoothness"
             value={smoothness}
             min={0}
             max={1}
@@ -508,38 +753,29 @@ export function App() {
             onChange={setSmoothness}
           />
         </div>
-      </details>
+      )}
 
-      <details
-        className="rail-details"
-        onToggle={(e) => {
-          if (e.currentTarget.open) {
-            e.currentTarget.scrollIntoView({ behavior: 'instant', block: 'nearest' });
-          }
-        }}
-      >
-        <summary className="details-summary">
-          <span className="details-title">
-            <GridCubeIcon size={14} />
-            LUT
-          </span>
-          <ChevronDownIcon className="details-chevron" size={14} />
-        </summary>
-        <div className="details-body">
-          <select
-            id="idt-select"
-            className="select-input"
-            aria-label="Input color space"
-            value={idt}
-            onChange={(e) => setIdt(e.target.value as IdtName)}
-          >
-            {IDT_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+      {railTab === 'trim' && (
+        <div
+          id={`${inMobileSheet ? 'm' : 'd'}-panel-trim`}
+          role="tabpanel"
+          aria-labelledby={`${inMobileSheet ? 'm' : 'd'}-tab-trim`}
+        >
+          <TrimPanel trim={trim} onChange={setTrim} onReset={() => setTrim(EMPTY_TRIM)} />
+        </div>
+      )}
 
+      {railTab === 'export' && (
+        <div
+          id={`${inMobileSheet ? 'm' : 'd'}-panel-export`}
+          role="tabpanel"
+          aria-labelledby={`${inMobileSheet ? 'm' : 'd'}-tab-export`}
+          className="rail-group"
+        >
+          <div className="group-head">
+            <span className="group-label">Lattice Grid</span>
+            <span className="count-tag">{inversionCount} inv</span>
+          </div>
           <div className="segmented segmented-fill" role="group" aria-label="LUT grid size">
             {([17, 33, 65] as const).map((sz) => (
               <button
@@ -554,27 +790,53 @@ export function App() {
             ))}
           </div>
 
-          <button type="button" className="btn btn-full" onClick={handleDownloadHald}>
-            <DownloadIcon size={14} />
-            HaldCLUT .png
-          </button>
+          <div className="export-grid">
+            <button type="button" className="btn btn-primary btn-full" onClick={handleDownloadCube}>
+              <DownloadIcon size={14} />
+              .cube ({gridSize}³)
+            </button>
+            <button type="button" className="btn btn-full" onClick={handleDownloadXmp}>
+              <DownloadIcon size={14} />
+              Lightroom .xmp
+            </button>
+            <button type="button" className="btn btn-full" onClick={handleDownloadHald}>
+              <DownloadIcon size={14} />
+              HaldCLUT .png
+            </button>
+            <button type="button" className="btn btn-full" onClick={handleDownloadFrame}>
+              <DownloadIcon size={14} />
+              Graded Frame .png
+            </button>
+          </div>
 
-          <div className="lut-meta" aria-live="polite">
-            {inversionCount} {inversionCount === 1 ? 'inversion' : 'inversions'}
+          <div className="snippet-box">
+            <div className="group-head">
+              <span className="group-label">FFmpeg Pipeline</span>
+              <button
+                type="button"
+                className="text-btn"
+                aria-label="Copy FFmpeg command"
+                onClick={handleCopyFfmpeg}
+              >
+                {copiedCmd ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
+                {copiedCmd ? 'Copied' : 'Copy'}
+              </button>
+            </div>
+            <code className="snippet-code">{ffmpegSnippet}</code>
           </div>
         </div>
-      </details>
+      )}
     </>
   );
 
   return (
-    <div className="studio-shell">
+    <div className={`studio-shell ${mobileSheet === 'controls' ? 'has-controls-sheet' : ''}`}>
       <input
         ref={sourceInputRef}
         type="file"
-        accept="image/png,image/jpeg,image/webp"
+        accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime"
         className="sr-only-input"
-        aria-label="Upload source image"
+        aria-label="Upload source image or video"
         onChange={(e) => {
           const file = e.target.files?.[0];
           if (file) void handleLoadSourceFile(file);
@@ -628,7 +890,7 @@ export function App() {
             className={`icon-btn ${showScopes ? 'is-active' : ''}`}
             aria-label="Toggle color scopes"
             aria-pressed={showScopes}
-            title="Color scopes"
+            title="Scopes & 3D RGB Lattice"
             onClick={() => setShowScopes((v) => !v)}
           >
             <ScopeIcon size={16} />
@@ -642,6 +904,17 @@ export function App() {
             onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
           >
             {theme === 'dark' ? <SunIcon size={16} /> : <MoonIcon size={16} />}
+          </button>
+
+          <button
+            type="button"
+            className="btn desktop-only"
+            aria-label="Download Lightroom .xmp profile"
+            title="Download Adobe Lightroom / Camera Raw .xmp Creative Profile"
+            onClick={handleDownloadXmp}
+          >
+            <DownloadIcon size={14} />
+            .xmp
           </button>
 
           <button
@@ -660,22 +933,28 @@ export function App() {
         <section className="stage-column" aria-label="Grading viewport">
           <Viewport
             source={sourceAsset.image}
+            videoSources={sourceAsset.videoSources}
             lut={lut}
             splitPos={splitPos}
             onSplitChange={setSplitPos}
             comparingOriginal={showOriginal}
-            onDropImageFile={handleLoadSourceFile}
+            onDropFile={handleLoadSourceFile}
+            onFitVideoFrame={sourceAsset.kind === 'video' ? handleFitVideoFrame : undefined}
+            onScopeFrame={showScopes && scopeMode !== 'cube3d' ? setLiveScopeSource : undefined}
+            getCurrentFrameRef={getCurrentFrameRef}
+            attribution={sourceAsset.attribution}
           />
 
           {showScopes && (
             <div className="mobile-scopes-slot">
               <Scopes
-                source={sourceAsset.image}
+                source={scopeInput}
                 lut={lut}
                 comparingOriginal={showOriginal}
                 mode={scopeMode}
                 onModeChange={setScopeMode}
                 onClose={() => setShowScopes(false)}
+                inversionCount={inversionCount}
               />
             </div>
           )}
@@ -686,12 +965,13 @@ export function App() {
           {showScopes && (
             <div className="desktop-scopes-slot">
               <Scopes
-                source={sourceAsset.image}
+                source={scopeInput}
                 lut={lut}
                 comparingOriginal={showOriginal}
                 mode={scopeMode}
                 onModeChange={setScopeMode}
                 onClose={() => setShowScopes(false)}
+                inversionCount={inversionCount}
               />
             </div>
           )}
@@ -707,7 +987,7 @@ export function App() {
           <button
             type="button"
             className={`source-dock-btn ${mobileSheet === 'source' ? 'is-active' : ''}`}
-            aria-label="Choose source image"
+            aria-label="Choose source image or video"
             aria-expanded={mobileSheet === 'source'}
             onClick={(e) => {
               sheetTriggerRef.current = e.currentTarget;
@@ -742,8 +1022,18 @@ export function App() {
 
           <button
             type="button"
+            className={`icon-btn ${showOriginal ? 'is-active' : ''}`}
+            aria-label="Toggle original image"
+            aria-pressed={showOriginal}
+            onClick={() => setComparingOriginal((v) => !v)}
+          >
+            <EyeIcon size={17} />
+          </button>
+
+          <button
+            type="button"
             className={`icon-btn ${mobileSheet === 'controls' ? 'is-active' : ''}`}
-            aria-label="Adjust LUT settings"
+            aria-label="Adjust LUT and trim controls"
             aria-expanded={mobileSheet === 'controls'}
             onClick={(e) => {
               sheetTriggerRef.current = e.currentTarget;
@@ -763,11 +1053,11 @@ export function App() {
           <div
             className="mobile-sheet"
             role="dialog"
-            aria-label={mobileSheet === 'source' ? 'Source image' : 'Grading controls'}
+            aria-label={mobileSheet === 'source' ? 'Source media' : 'Grading controls'}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="sheet-head">
-              <span className="group-label">{mobileSheet === 'source' ? 'Source' : 'Adjust'}</span>
+              <span className="group-label">{mobileSheet === 'source' ? 'Source' : 'Grade'}</span>
               <button
                 type="button"
                 className="icon-btn icon-btn-sm"
@@ -808,13 +1098,15 @@ function SliderControl({
   max,
   step,
   defaultValue,
-  bipolar = false,
+  bipolar,
   format,
   onChange,
 }: SliderControlProps) {
   const pct = ((value - min) / (max - min)) * 100;
-  const fillLeft = bipolar ? Math.min(50, pct) : 0;
-  const fillWidth = bipolar ? Math.abs(pct - 50) : pct;
+  const zeroPct = ((0 - min) / (max - min)) * 100;
+  const fillStyle = bipolar
+    ? { left: `${Math.min(zeroPct, pct)}%`, width: `${Math.abs(pct - zeroPct)}%` }
+    : { left: '0%', width: `${pct}%` };
 
   return (
     <div className="slider-row">
@@ -827,10 +1119,7 @@ function SliderControl({
       <div className="range-wrap">
         <div className="range-track" aria-hidden="true">
           {bipolar && <span className="range-center-tick" />}
-          <span
-            className="range-fill"
-            style={{ left: `${fillLeft}%`, width: `${fillWidth}%` }}
-          />
+          <span className="range-fill" style={fillStyle} />
         </div>
         <input
           id={id}

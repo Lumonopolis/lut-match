@@ -34,11 +34,11 @@ const M_CGAMUT_TO_REC709 = [
 ] as const;
 
 export function clamp01(v: number): number {
-  return v <= 0 ? 0 : v >= 1 ? 1 : v;
+  return !(v > 0) ? 0 : v >= 1 ? 1 : v;
 }
 
 export function clamp(v: number, lo: number, hi: number): number {
-  return v <= lo ? lo : v >= hi ? hi : v;
+  return !(v > lo) ? lo : v >= hi ? hi : v;
 }
 
 export function srgbToLinear(c: number): number {
@@ -121,6 +121,20 @@ function clog3ToLinearRaw(y: number): number {
 
 export function clog3ToLinear(c: number): number {
   return Math.max(0, clog3ToLinearRaw(c));
+}
+
+export function rec709ToWorkingSrgb(v: number): number {
+  return clamp01(linearToSrgb(clamp01(rec709ToLinearRaw(clamp01(v)))));
+}
+
+export function idtChannelRaw(c: number, idt: IdtName | 'srgb-ref'): number {
+  const v = clamp01(c);
+  if (idt === 'srgb' || idt === 'srgb-ref') return srgbToLinear(v);
+  if (idt === 'rec709') return srgbToLinear(rec709ToWorkingSrgb(v));
+  if (idt === 'apple-log') return appleLogToLinearRaw(v);
+  if (idt === 'slog3') return slog3ToLinearRaw(v);
+  if (idt === 'vlog') return vlogToLinearRaw(v);
+  return clog3ToLinearRaw(v);
 }
 
 export function idtChannelToLinear(c: number, idt: IdtName): number {

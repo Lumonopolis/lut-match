@@ -94,16 +94,16 @@
   },
   "summary": {
     "lut_match": {
-      "cross_de00": 7.173447133805239,
-      "cross_skin_de00": 5.597477389891352,
-      "cross_skin_hue_err": 5.337687044972312,
-      "adv_de00": 8.768012944618805,
-      "adv_skin_de00": 5.714184962600243,
-      "adv_skin_hue_err": 8.876200648336416,
-      "roughness": 0.006178036322141239,
+      "cross_de00": 4.987722304990465,
+      "cross_skin_de00": 4.69328199443726,
+      "cross_skin_hue_err": 4.278979295987752,
+      "adv_de00": 4.768246427425249,
+      "adv_skin_de00": 4.2075069809702335,
+      "adv_skin_hue_err": 4.849531299969471,
+      "roughness": 0.0044871407061305435,
       "inversion_rate": 0.0,
-      "direct_cross_de00": 7.173447133805239,
-      "direct_adv_skin_de00": 5.714184962600243
+      "direct_cross_de00": 4.987722304990465,
+      "direct_adv_skin_de00": 4.2075069809702335
     },
     "identity": {
       "cross_de00": 5.770010092056707,
@@ -183,9 +183,9 @@
     "paired_vs_identity_pct": 77.66896452578696,
     "multi_still_vs_identity_pct": 22.83294982408953,
     "multi_still_vs_best_transfer_pct": 51.73191356719693,
-    "cross_de00_reduction_pct": 64.71233940366102,
-    "adv_skin_de00_reduction_pct": 68.34306405638469,
-    "roughness_reduction_pct": 74.92018249203528,
+    "cross_de00_reduction_pct": 75.46436900359102,
+    "adv_skin_de00_reduction_pct": 76.69015269007365,
+    "roughness_reduction_pct": 81.78439488304755,
     "lut_match_inversion_rate": 0.0
   }
 }

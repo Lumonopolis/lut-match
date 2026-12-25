@@ -1,37 +1,119 @@
-import type { ImageDataLike } from 'lut-match-core';
+import type { IdtName, ImageDataLike } from 'lut-match-core';
+
+export interface VideoSourceTrack {
+  src: string;
+  type: string;
+}
 
 export interface SampleAsset {
   id: string;
   label: string;
+  badge?: string;
   image: ImageDataLike;
   previewUrl: string;
+  kind?: 'image' | 'video';
+  videoSources?: readonly VideoSourceTrack[];
+  defaultIdt?: IdtName;
+  recommendedRefId?: string;
+  attribution?: string;
+  objectUrl?: string;
 }
 
 export interface SampleSpec {
   id: string;
   label: string;
+  badge?: string;
   path: string;
+  kind?: 'image' | 'video';
+  videoPaths?: readonly { path: string; type: string }[];
+  defaultIdt?: IdtName;
+  recommendedRefId?: string;
+  attribution?: string;
 }
 
 const BASE = import.meta.env.BASE_URL ?? '/';
+const TOS_ATTRIBUTION = 'Tears of Steel (Blender Foundation) · CC BY 3.0';
 
 function assetUrl(relPath: string): string {
   return `${BASE.replace(/\/$/, '')}/${relPath.replace(/^\//, '')}`;
 }
 
 export const SOURCE_SAMPLE_SPECS: readonly SampleSpec[] = [
-  { id: 'src-portrait', label: 'Portrait', path: 'samples/src-portrait.jpg' },
-  { id: 'src-foliage', label: 'Motocross', path: 'samples/src-foliage.jpg' },
-  { id: 'src-coastal', label: 'Coastal', path: 'samples/src-coastal.jpg' },
-  { id: 'src-parrots', label: 'Parrots', path: 'samples/src-parrots.jpg' },
+  {
+    id: 'src-cinema-video',
+    label: 'Bridge Clip',
+    badge: 'MP4',
+    path: 'samples/src-cinema-bridge.jpg',
+    kind: 'video',
+    videoPaths: [
+      { path: 'samples/cinema-bridge.mp4', type: 'video/mp4' },
+      { path: 'samples/cinema-bridge.webm', type: 'video/webm' },
+    ],
+    defaultIdt: 'srgb',
+    attribution: TOS_ATTRIBUTION,
+  },
+  {
+    id: 'src-cinema-portrait',
+    label: 'Close-Up',
+    path: 'samples/src-cinema-portrait.jpg',
+    kind: 'image',
+    defaultIdt: 'srgb',
+    attribution: TOS_ATTRIBUTION,
+  },
+  {
+    id: 'src-slog3-bridge',
+    label: 'S-Log3 Flat',
+    badge: 'LOG',
+    path: 'samples/src-slog3-bridge.jpg',
+    kind: 'image',
+    defaultIdt: 'slog3',
+    recommendedRefId: 'ref-kodak-2383-cinema',
+    attribution: TOS_ATTRIBUTION,
+  },
+  {
+    id: 'src-bcam-bridge',
+    label: 'B-Cam Shift',
+    badge: 'B-CAM',
+    path: 'samples/src-bcam-bridge.jpg',
+    kind: 'image',
+    defaultIdt: 'srgb',
+    recommendedRefId: 'ref-acam-bridge',
+    attribution: TOS_ATTRIBUTION,
+  },
 ];
 
 export const REFERENCE_PRESET_SPECS: readonly SampleSpec[] = [
-  { id: 'ref-kodak-2383', label: 'Kodak 2383 Warm', path: 'samples/ref-kodak-2383.jpg' },
-  { id: 'ref-teal-orange', label: 'Teal & Orange', path: 'samples/ref-teal-orange.jpg' },
-  { id: 'ref-fuji-eterna', label: 'Fuji Eterna Cool', path: 'samples/ref-fuji-eterna.jpg' },
-  { id: 'ref-golden-hour', label: 'Golden Hour', path: 'samples/ref-golden-hour.jpg' },
-  { id: 'ref-cross-process', label: 'Cross-Process', path: 'samples/ref-cross-process.jpg' },
+  {
+    id: 'ref-steel-noir',
+    label: 'Steel Noir',
+    path: 'samples/ref-steel-noir.jpg',
+    attribution: TOS_ATTRIBUTION,
+  },
+  {
+    id: 'ref-kodak-2383-cinema',
+    label: 'Kodak 2383',
+    path: 'samples/ref-kodak-2383-cinema.jpg',
+    attribution: TOS_ATTRIBUTION,
+  },
+  {
+    id: 'ref-golden-cinema',
+    label: 'Golden Cinema',
+    path: 'samples/ref-golden-cinema.jpg',
+    attribution: TOS_ATTRIBUTION,
+  },
+  {
+    id: 'ref-tungsten-lab',
+    label: 'Tungsten Lab',
+    path: 'samples/ref-tungsten-lab.jpg',
+    attribution: TOS_ATTRIBUTION,
+  },
+  {
+    id: 'ref-acam-bridge',
+    label: 'A-Cam Match',
+    badge: 'A-CAM',
+    path: 'samples/ref-acam-bridge.jpg',
+    attribution: TOS_ATTRIBUTION,
+  },
 ];
 
 async function decodeUrlAsset(spec: SampleSpec): Promise<SampleAsset> {
@@ -57,8 +139,14 @@ async function decodeUrlAsset(spec: SampleSpec): Promise<SampleAsset> {
   return {
     id: spec.id,
     label: spec.label,
+    badge: spec.badge,
     image: { width, height, data: new Uint8ClampedArray(imgData.data) },
     previewUrl: url,
+    kind: spec.kind ?? 'image',
+    videoSources: spec.videoPaths?.map((v) => ({ src: assetUrl(v.path), type: v.type })),
+    defaultIdt: spec.defaultIdt,
+    recommendedRefId: spec.recommendedRefId,
+    attribution: spec.attribution,
   };
 }
 

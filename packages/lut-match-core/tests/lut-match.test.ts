@@ -1,8 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  applyColoristTrim,
   applyLutCpu,
   createIdentityLut,
+  decodeAdobeZ85,
+  encodeAdobeZ85,
   evaluateLutPoint,
   fitLut,
   generateHaldClut,
@@ -11,11 +14,16 @@ import {
   inspectLut,
   linearRgbToOklab,
   lutIndex,
+  md5HexUpper,
   oklabToLinearRgb,
   parseCube,
+  parseXmpProfile,
   serializeCube,
+  serializeXmpProfile,
   srgbToLinear,
   linearToSrgb,
+  zlibCompress,
+  zlibDecompress,
   type ImageDataLike,
 } from '../dist/index.js';
 
@@ -549,6 +557,200 @@ describe('fitLut solver guarantees & latency', () => {
 
     assert.throws(() =>
       fitLut({ source: src, references: [ref], size: 17, mode: 'bogus' as never })
+    );
+  });
+});
+
+describe('ColoristTrim & Adobe Lightroom .xmp Creative Profile', () => {
+  it('applies post-fit ColoristTrim with zero inversions and fast latency', () => {
+    const ident = createIdentityLut(33);
+    const noop = applyColoristTrim(ident, {});
+    for (let i = 0; i < ident.data.length; i++) {
+      assert.equal(noop.data[i], ident.data[i]);
+    }
+
+    const t0 = performance.now();
+    const trimmed = applyColoristTrim(
+      ident,
+      {
+        exposure: 0.2,
+        contrast: 0.3,
+        temp: 0.4,
+        tint: -0.15,
+        saturation: 1.2,
+        hueShiftDeg: 6,
+        shadowTint: [-0.03, -0.04],
+        midTint: [0.01, 0.01],
+        highTint: [0.03, 0.04],
+        toeLift: 0.05,
+        shoulderRolloff: 0.06,
+      },
+      true
+    );
+    const ms = performance.now() - t0;
+    assert.equal(inspectLut(trimmed).inversionCount, 0);
+    assert.ok(ms < 80, `Expected fast ColoristTrim, got ${ms.toFixed(1)}ms`);
+    const hiIdx = lutIndex(24, 24, 24, 33);
+    assert.ok(trimmed.data[hiIdx]! > trimmed.data[hiIdx + 2]!);
+  });
+
+  it('verifies MD5, RFC-1950 zlib, Adobe Z85, and Lightroom .xmp round-trip', () => {
+    // RFC 1321 MD5 test vectors
+    const enc = new TextEncoder();
+    assert.equal(md5HexUpper(enc.encode('')), 'D41D8CD98F00B204E9800998ECF8427E');
+    assert.equal(md5HexUpper(enc.encode('abc')), '900150983CD24FB0D6963F7D28E17F72');
+    assert.equal(md5HexUpper(enc.encode('message digest')), 'F96B697D7CB7938D525A2F31AAF161D0');
+
+    // Zlib + Z85 round-trip across edge lengths
+    for (const len of [0, 1, 2, 3, 4, 5, 17, 513]) {
+      const buf = new Uint8Array(len);
+      for (let i = 0; i < len; i++) buf[i] = (i * 31 + (i >> 2)) & 0xff;
+      assert.deepEqual(decodeAdobeZ85(encodeAdobeZ85(buf)), buf);
+      assert.deepEqual(zlibDecompress(zlibCompress(buf), len), buf);
+    }
+
+    const src = makeSyntheticScene(128, 96, 'portrait');
+    const ref = makeSyntheticScene(128, 96, 'teal-orange');
+    const lut = fitLut({ source: src, references: [ref], size: 33 });
+    const xmp = serializeXmpProfile(lut, {
+      title: 'Teal & Orange <"Look">',
+      group: 'Cinema & Lab',
+    });
+    assert.ok(xmp.includes('crs:RequiresRGBTables="True"'));
+    assert.ok(xmp.includes('Teal &amp; Orange &lt;&quot;Look&quot;&gt;'));
+
+    const parsed = parseXmpProfile(xmp);
+    assert.equal(parsed.divisions, 32);
+    assert.equal(parsed.title, 'Teal & Orange <"Look">');
+    assert.equal(parsed.group, 'Cinema & Lab');
+    assert.equal(parsed.tableId.length, 32);
+
+    const rgb: [number, number, number] = [0, 0, 0];
+    let maxErr = 0;
+    for (let b = 0; b < 32; b++) {
+      for (let g = 0; g < 32; g++) {
+        for (let r = 0; r < 32; r++) {
+          evaluateLutPoint(lut, r / 31, g / 31, b / 31, rgb);
+          const idx = ((b * 32 + g) * 32 + r) * 3;
+          maxErr = Math.max(
+            maxErr,
+            Math.abs(parsed.data[idx]! - rgb[0]),
+            Math.abs(parsed.data[idx + 1]! - rgb[1]),
+            Math.abs(parsed.data[idx + 2]! - rgb[2])
+          );
+        }
+      }
+    }
+    assert.ok(maxErr <= 1 / 65535 + 1e-6, `Expected 16-bit XMP accuracy, got ${maxErr}`);
+  });
+
+  it('hardens NaN/Inf, constant-gray identity, Z85/zlib/deflate bounds, and XMP footer checks', () => {
+    // 1) Constant mid-gray stays near identity
+    const grayData = new Uint8ClampedArray(16 * 16 * 4);
+    for (let i = 0; i < grayData.length; i += 4) {
+      grayData[i] = 128;
+      grayData[i + 1] = 128;
+      grayData[i + 2] = 128;
+      grayData[i + 3] = 255;
+    }
+    const grayImg: ImageDataLike = { width: 16, height: 16, data: grayData };
+    const lutConst = fitLut({ source: grayImg, references: [grayImg], size: 17 });
+    assert.equal(inspectLut(lutConst).inversionCount, 0);
+    const ident17 = createIdentityLut(17);
+    let maxConstDiff = 0;
+    for (let i = 0; i < ident17.data.length; i++) {
+      maxConstDiff = Math.max(maxConstDiff, Math.abs(lutConst.data[i]! - ident17.data[i]!));
+    }
+    assert.ok(maxConstDiff < 0.02, `Expected near-identity on constant gray, got ${maxConstDiff}`);
+
+    // 2) NaN/Inf in float image sanitized cleanly; NaN options & trims rejected
+    const nanData = new Float32Array(16 * 16 * 4).fill(0.5);
+    nanData[0] = Number.NaN;
+    nanData[1] = Number.POSITIVE_INFINITY;
+    nanData[2] = Number.NEGATIVE_INFINITY;
+    const nanImg: ImageDataLike = { width: 16, height: 16, data: nanData };
+    const cleanLut = fitLut({ source: nanImg, references: [grayImg], size: 17 });
+    assert.equal(inspectLut(cleanLut).inversionCount, 0);
+
+    assert.throws(() => fitLut({ source: grayImg, references: [grayImg], size: 17, strength: Number.NaN }));
+    assert.throws(() => fitLut({ source: grayImg, references: [grayImg], size: 17, skinProtect: Number.NaN }));
+    assert.throws(() => applyColoristTrim(ident17, { exposure: Number.NaN }));
+
+    const badLut = createIdentityLut(17);
+    badLut.data[0] = Number.NaN;
+    assert.throws(() => inspectLut(badLut));
+
+    // 3) Simultaneous extreme trim corners produce 0 inversions
+    for (const sign of [1, -1] as const) {
+      const ext = applyColoristTrim(
+        ident17,
+        {
+          exposure: sign,
+          contrast: sign * 0.5,
+          temp: sign,
+          tint: -sign,
+          saturation: sign > 0 ? 2 : 0,
+          hueShiftDeg: sign * 30,
+          shadowTint: [sign * 0.12, -sign * 0.12],
+          midTint: [-sign * 0.12, sign * 0.12],
+          highTint: [sign * 0.12, sign * 0.12],
+          toeLift: sign * 0.15,
+          shoulderRolloff: -sign * 0.15,
+        },
+        true
+      );
+      assert.equal(inspectLut(ext).inversionCount, 0);
+    }
+
+    // 4) Non-canonical Z85 tail, trailing deflate bytes, zip bomb, control chars, single-quote XML, non-sRGB footer
+    assert.throws(() => decodeAdobeZ85('##'));
+    assert.throws(() =>
+      zlibDecompress(new Uint8Array([0x78, 0x01, 0x03, 0x00, 0xde, 0xad, 0xbe, 0xef, 0, 0, 0, 1]))
+    );
+    const bigZero = zlibCompress(new Uint8Array(64 * 1024));
+    assert.throws(() => zlibDecompress(bigZero, 64 * 1024, 1024));
+
+    const ctrlXmp = serializeXmpProfile(ident17, { title: 'Look\x00\x07A', group: 'Grp\x1fB' });
+    assert.ok(!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(ctrlXmp));
+    const parsedCtrl = parseXmpProfile(ctrlXmp);
+    assert.equal(parsedCtrl.title, 'LookA');
+
+    // Single-quoted attributes + numeric character entities
+    const sqXmp = ctrlXmp
+      .replace(`crs:RGBTable="${parsedCtrl.tableId}"`, `crs:RGBTable = '${parsedCtrl.tableId}'`)
+      .replace('LookA', 'Look &#38; &#x42;');
+    assert.equal(parseXmpProfile(sqXmp).title, 'Look & B');
+
+    // Oversized declared expectedSize (4 GiB) rejected immediately
+    const bombBuf = new Uint8Array(4 + bigZero.length);
+    new DataView(bombBuf.buffer).setUint32(0, 0xffffffff, true);
+    bombBuf.set(bigZero, 4);
+    const fakeId = 'B'.repeat(32);
+    assert.throws(() =>
+      parseXmpProfile(`<x crs:RGBTable="${fakeId}" crs:Table_${fakeId}="${encodeAdobeZ85(bombBuf)}" />`)
+    );
+
+    // Non-sRGB footer (ProPhoto primaries=2, linear gamma=0) rejected
+    const div = 2;
+    const rawPp = new Uint8Array(16 + div * div * div * 3 * 2 + 28);
+    const ppDv = new DataView(rawPp.buffer);
+    ppDv.setUint32(0, 1, true);
+    ppDv.setUint32(4, 1, true);
+    ppDv.setUint32(8, 3, true);
+    ppDv.setUint32(12, div, true);
+    const fOff = 16 + div * div * div * 3 * 2;
+    ppDv.setUint32(fOff, 2, true);
+    ppDv.setUint32(fOff + 4, 0, true);
+    ppDv.setUint32(fOff + 8, 0, true);
+    ppDv.setFloat64(fOff + 12, 0.0, true);
+    ppDv.setFloat64(fOff + 20, 2.0, true);
+    const ppId = md5HexUpper(rawPp);
+    const ppZ = zlibCompress(rawPp);
+    const ppBin = new Uint8Array(4 + ppZ.length);
+    new DataView(ppBin.buffer).setUint32(0, rawPp.length, true);
+    ppBin.set(ppZ, 4);
+    assert.throws(() =>
+      parseXmpProfile(`<x crs:RGBTable="${ppId}" crs:Table_${ppId}="${encodeAdobeZ85(ppBin)}" />`)
     );
   });
 });

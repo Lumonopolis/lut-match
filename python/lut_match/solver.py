@@ -1,13 +1,162 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
+import math
 
 import numpy as np
 from scipy.interpolate import PchipInterpolator
 from scipy.optimize import isotonic_regression
 
-from lut_match.color import apply_idt, oklab_to_srgb, srgb_to_oklab
+from lut_match.color import (
+    apply_idt,
+    linear_to_srgb,
+    oklab_to_srgb,
+    srgb_to_linear,
+    srgb_to_oklab,
+)
 from lut_match.io import apply_lut, identity_lut
+
+
+@dataclass(frozen=True)
+class ColoristTrim:
+    """Post-fit primary and 3-way split-tone trim baked directly into the 3D LUT."""
+
+    exposure: float = 0.0
+    contrast: float = 0.0
+    temp: float = 0.0
+    tint: float = 0.0
+    saturation: float = 1.0
+    hue_shift_deg: float = 0.0
+    shadow_tint: tuple[float, float] = (0.0, 0.0)
+    mid_tint: tuple[float, float] = (0.0, 0.0)
+    high_tint: tuple[float, float] = (0.0, 0.0)
+    toe_lift: float = 0.0
+    shoulder_rolloff: float = 0.0
+
+
+def _validate_trim(trim: ColoristTrim | None) -> None:
+    if trim is None:
+        return
+    scalars = (
+        ("exposure", trim.exposure),
+        ("contrast", trim.contrast),
+        ("temp", trim.temp),
+        ("tint", trim.tint),
+        ("saturation", trim.saturation),
+        ("hue_shift_deg", trim.hue_shift_deg),
+        ("toe_lift", trim.toe_lift),
+        ("shoulder_rolloff", trim.shoulder_rolloff),
+    )
+    for name, val in scalars:
+        if not math.isfinite(float(val)):
+            raise ValueError(f"trim.{name} must be finite, got {val!r}")
+    for name, pair in (
+        ("shadow_tint", trim.shadow_tint),
+        ("mid_tint", trim.mid_tint),
+        ("high_tint", trim.high_tint),
+    ):
+        if len(pair) != 2 or not (math.isfinite(float(pair[0])) and math.isfinite(float(pair[1]))):
+            raise ValueError(f"trim.{name} must be a pair of finite numbers, got {pair!r}")
+
+
+def _validate_and_sanitize_image(img: np.ndarray, label: str) -> np.ndarray:
+    arr = np.asarray(img, dtype=np.float64)
+    if arr.ndim != 3 or arr.shape[2] != 3 or arr.shape[0] <= 0 or arr.shape[1] <= 0:
+        raise ValueError(f"{label} must have shape (H, W, 3) with H, W > 0; got {arr.shape}")
+    if not np.all(np.isfinite(arr)):
+        arr = np.nan_to_num(arr, nan=0.0, posinf=1.0, neginf=0.0)
+    return arr
+
+
+def _is_identity_trim(trim: ColoristTrim | None) -> bool:
+    if trim is None:
+        return True
+    return (
+        trim.exposure == 0.0
+        and trim.contrast == 0.0
+        and trim.temp == 0.0
+        and trim.tint == 0.0
+        and trim.saturation == 1.0
+        and trim.hue_shift_deg == 0.0
+        and trim.shadow_tint == (0.0, 0.0)
+        and trim.mid_tint == (0.0, 0.0)
+        and trim.high_tint == (0.0, 0.0)
+        and trim.toe_lift == 0.0
+        and trim.shoulder_rolloff == 0.0
+    )
+
+
+def apply_colorist_trim(
+    lut: np.ndarray,
+    trim: ColoristTrim | None,
+    enforce_monotone: bool = True,
+) -> np.ndarray:
+    """Apply post-fit primary & 3-way colorist trim to a (N, N, N, 3) LUT."""
+    _validate_trim(trim)
+    raw = np.asarray(lut, dtype=np.float64)
+    if not np.all(np.isfinite(raw)):
+        raise ValueError("LUT contains non-finite values")
+    arr = np.clip(raw, 0.0, 1.0).copy()
+    if _is_identity_trim(trim):
+        return arr
+    assert trim is not None
+
+    exp_v = float(np.clip(trim.exposure, -1.0, 1.0))
+    con_v = float(np.clip(trim.contrast, -0.5, 0.5))
+    tmp_v = float(np.clip(trim.temp, -1.0, 1.0))
+    tnt_v = float(np.clip(trim.tint, -1.0, 1.0))
+    sat_v = float(np.clip(trim.saturation, 0.0, 2.0))
+    hue_rad = float(np.radians(np.clip(trim.hue_shift_deg, -30.0, 30.0)))
+    sh_a = float(np.clip(trim.shadow_tint[0], -0.12, 0.12))
+    sh_b = float(np.clip(trim.shadow_tint[1], -0.12, 0.12))
+    md_a = float(np.clip(trim.mid_tint[0], -0.12, 0.12))
+    md_b = float(np.clip(trim.mid_tint[1], -0.12, 0.12))
+    hi_a = float(np.clip(trim.high_tint[0], -0.12, 0.12))
+    hi_b = float(np.clip(trim.high_tint[1], -0.12, 0.12))
+    toe_v = float(np.clip(trim.toe_lift, -0.15, 0.15))
+    shld_v = float(np.clip(trim.shoulder_rolloff, -0.15, 0.15))
+
+    flat = arr.reshape((-1, 3))
+    if exp_v != 0.0:
+        gain = 2.0 ** exp_v
+        flat = linear_to_srgb(np.clip(srgb_to_linear(flat) * gain, 0.0, 1.0))
+    if con_v != 0.0:
+        k = 1.0 + 1.2 * con_v
+        lo = 0.5 * np.power(np.clip(2.0 * flat, 0.0, 1.0), k)
+        hi = 1.0 - 0.5 * np.power(np.clip(2.0 * (1.0 - flat), 0.0, 1.0), k)
+        flat = np.where(flat <= 0.5, lo, hi)
+
+    lab = srgb_to_oklab(np.clip(flat, 0.0, 1.0))
+    l_v = lab[:, 0]
+    if toe_v != 0.0 or shld_v != 0.0:
+        om = 1.0 - l_v
+        l_v = np.clip(l_v + toe_v * 0.14 * om * om * om - shld_v * 0.14 * l_v * l_v * l_v, 0.0, 1.0)
+
+    a_v = lab[:, 1]
+    b_v = lab[:, 2]
+    ch = float(np.cos(hue_rad))
+    sh = float(np.sin(hue_rad))
+    a1 = sat_v * (ch * a_v - sh * b_v)
+    b1 = sat_v * (sh * a_v + ch * b_v)
+
+    t_lo = np.clip(l_v / 0.08, 0.0, 1.0)
+    t_hi = np.clip((1.0 - l_v) / 0.08, 0.0, 1.0)
+    fade = (t_lo * t_lo * (3.0 - 2.0 * t_lo)) * (t_hi * t_hi * (3.0 - 2.0 * t_hi))
+    om_l = 1.0 - l_v
+    w_sh = om_l * om_l
+    w_mid = 2.0 * l_v * om_l
+    w_hi = l_v * l_v
+
+    da_wb = 0.010 * tmp_v + 0.045 * tnt_v
+    db_wb = 0.048 * tmp_v - 0.008 * tnt_v
+    a2 = a1 + fade * (da_wb + w_sh * sh_a + w_mid * md_a + w_hi * hi_a)
+    b2 = b1 + fade * (db_wb + w_sh * sh_b + w_mid * md_b + w_hi * hi_b)
+
+    out = np.clip(oklab_to_srgb(np.column_stack([l_v, a2, b2])), 0.0, 1.0).reshape(arr.shape)
+    if enforce_monotone:
+        out = _project_monotone_lattice(out, max_iters=64)
+    return np.clip(out, 0.0, 1.0)
 
 _BAND_CENTERS = np.array([0.14, 0.32, 0.50, 0.68, 0.86], dtype=np.float64)
 _BAND_SIGMA = 0.16
@@ -696,6 +845,95 @@ def _solve_paired_working_lut(
     return np.clip(srgb_out, 0.0, 1.0)
 
 
+def _strict_neutral_mean(
+    ab: np.ndarray,
+    weights: np.ndarray,
+    sigma: float = 0.055,
+) -> tuple[np.ndarray, float]:
+    """Origin-anchored narrow-chroma mean immune to vivid scene objects."""
+    w_sum = float(np.sum(weights))
+    if w_sum <= 1e-12:
+        return np.zeros(2, dtype=np.float64), 0.0
+    c2 = ab[:, 0] * ab[:, 0] + ab[:, 1] * ab[:, 1]
+    w_neu = weights * np.exp(-0.5 * c2 / (sigma * sigma))
+    wn_sum = float(np.sum(w_neu))
+    cov = wn_sum / w_sum
+    if wn_sum <= 1e-12:
+        return np.zeros(2, dtype=np.float64), 0.0
+    mu = (w_neu[:, None] * ab).sum(axis=0) / wn_sum
+    return mu, float(cov)
+
+
+def _hue_sector_sat_ratio(
+    ab_src: np.ndarray,
+    w_src: np.ndarray,
+    ab_ref: np.ndarray,
+    w_ref: np.ndarray,
+) -> tuple[float, float]:
+    """Estimate saturation ratio across shared hue sectors (>=5 sectors required)."""
+    n_sec = 18
+
+    def _sector_rms(ab: np.ndarray, w: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        c2 = ab[:, 0] * ab[:, 0] + ab[:, 1] * ab[:, 1]
+        c = np.sqrt(c2)
+        mask = (c > 0.015) & (w > 1e-12)
+        if not np.any(mask):
+            return np.zeros(n_sec, dtype=np.float64), np.zeros(n_sec, dtype=np.float64)
+        cm = c[mask]
+        wm = w[mask]
+        th = np.arctan2(ab[mask, 1], ab[mask, 0])
+        sec = np.clip(np.floor((th + np.pi) * (n_sec / (2.0 * np.pi))).astype(np.intp), 0, n_sec - 1)
+        w_bin = np.bincount(sec, weights=wm, minlength=n_sec).astype(np.float64)
+        c2_bin = np.bincount(sec, weights=wm * cm * cm, minlength=n_sec).astype(np.float64)
+        tot = max(float(np.sum(w_bin)), 1e-12)
+        rms = np.where(w_bin > 1e-12, np.sqrt(c2_bin / np.maximum(w_bin, 1e-12)), 0.0)
+        return rms, w_bin / tot
+
+    vs, ms = _sector_rms(ab_src, w_src)
+    vr, mr = _sector_rms(ab_ref, w_ref)
+    shared = (ms > 0.012) & (mr > 0.012) & (vs > 0.015) & (vr > 0.015)
+    n_sh = int(np.sum(shared))
+    if n_sh >= 5:
+        w_sh = np.minimum(ms[shared], mr[shared])
+        log_r = np.log((vr[shared] + 0.015) / (vs[shared] + 0.015))
+        log_s = float(np.sum(w_sh * log_r) / max(float(np.sum(w_sh)), 1e-12))
+        conf = float(np.clip((n_sh - 3.0) / 8.0, 0.0, 1.0))
+        return float(np.clip(np.exp(log_s), 0.40, 1.38)), conf
+    return 1.0, 0.0
+
+
+def _srgb_endpoint_curve(
+    src_srgb: np.ndarray,
+    ref_srgb: np.ndarray,
+    ep_gain: float,
+    neu_gate: float,
+) -> np.ndarray:
+    """Scene-invariant sRGB film black-point and highlight-ceiling curve."""
+    grid = np.linspace(0.0, 1.0, 65, dtype=np.float64)
+    if ep_gain <= 1e-9:
+        return grid
+    b_s = float(np.quantile(np.min(src_srgb, axis=1), 0.003))
+    w_s = float(np.quantile(np.max(src_srgb, axis=1), 0.997))
+    b_r = float(np.quantile(np.min(ref_srgb, axis=1), 0.003))
+    w_r = float(np.quantile(np.max(ref_srgb, axis=1), 0.997))
+
+    if abs(b_r - b_s) < 0.02 and abs(w_r - w_s) < 0.02:
+        return grid
+
+    if (b_s > 0.22) and (w_s < 0.80) and ((w_s - b_s) > 0.12):
+        u = np.clip((grid - b_s) / max(w_s - b_s, 0.20), 0.0, 1.0)
+        b_out = float(np.clip(b_r, 0.0, 0.12))
+        w_out = float(np.clip(w_r, 0.84, 1.0))
+        return np.maximum.accumulate(np.clip(b_out + (w_out - b_out) * u, 0.0, 1.0))
+
+    b_valid = float(np.clip((0.18 - max(b_s, b_r)) / 0.06, 0.0, 1.0)) * neu_gate
+    w_valid = float(np.clip((min(w_s, w_r) - 0.78) / 0.08, 0.0, 1.0)) * neu_gate
+    db = float(np.clip(ep_gain * b_valid * (b_r - b_s), -0.045, 0.075))
+    dw = float(np.clip(ep_gain * w_valid * (w_r - w_s), -0.075, 0.045))
+    out = grid + db * np.power(1.0 - grid, 2.5) + dw * np.power(grid, 2.5)
+    return np.maximum.accumulate(np.clip(out, 0.0, 1.0))
+
+
 def solve_lut(
     src_rgb: np.ndarray | Sequence[np.ndarray],
     ref_rgbs: np.ndarray | Sequence[np.ndarray],
@@ -708,14 +946,22 @@ def solve_lut(
     idt: str = "srgb",
     mode: str = "balanced",
     max_samples: int = 32768,
+    trim: ColoristTrim | None = None,
 ) -> np.ndarray:
     """Fit a smooth, monotone 3D LUT mapping src_rgb look toward ref_rgbs."""
     if size not in (17, 33, 65):
         raise ValueError(f"LUT size must be 17, 33, or 65; got {size}")
-    if not (0.0 <= strength <= 1.0):
-        raise ValueError(f"strength must be in [0, 1], got {strength}")
-    if not (0.0 <= skin_protect <= 1.0):
-        raise ValueError(f"skin_protect must be in [0, 1], got {skin_protect}")
+    if not math.isfinite(strength) or not (0.0 <= strength <= 1.0):
+        raise ValueError(f"strength must be finite and in [0, 1], got {strength}")
+    if not math.isfinite(skin_protect) or not (0.0 <= skin_protect <= 1.0):
+        raise ValueError(f"skin_protect must be finite and in [0, 1], got {skin_protect}")
+    if not math.isfinite(shadow_lift):
+        raise ValueError(f"shadow_lift must be finite, got {shadow_lift}")
+    if not math.isfinite(highlight_rolloff):
+        raise ValueError(f"highlight_rolloff must be finite, got {highlight_rolloff}")
+    if not math.isfinite(smoothness) or smoothness < 0.0:
+        raise ValueError(f"smoothness must be finite and >= 0, got {smoothness}")
+    _validate_trim(trim)
     mode_key = mode.lower().strip()
     if mode_key not in _MODE_CONFIG:
         raise ValueError(f"mode must be 'balanced' or 'creative'; got {mode!r}")
@@ -727,6 +973,7 @@ def solve_lut(
         src_list = list(src_rgb)
     if not src_list:
         raise ValueError("At least one source image is required")
+    src_list = [_validate_and_sanitize_image(s, f"src_rgb[{i}]") for i, s in enumerate(src_list)]
 
     if isinstance(ref_rgbs, np.ndarray) and ref_rgbs.ndim == 3:
         ref_list = [ref_rgbs]
@@ -734,6 +981,7 @@ def solve_lut(
         ref_list = list(ref_rgbs)
     if not ref_list:
         raise ValueError("At least one reference image is required")
+    ref_list = [_validate_and_sanitize_image(r, f"ref_rgbs[{i}]") for i, r in enumerate(ref_list)]
 
     idt_key = idt.lower().strip()
     src_working_list = [apply_idt(s, idt=idt_key) for s in src_list]
@@ -743,11 +991,11 @@ def solve_lut(
     if (
         len(src_working_list) == 1
         and len(ref_list) == 1
-        and _is_paired_shot(src_working_list[0], np.asarray(ref_list[0], dtype=np.float64))
+        and _is_paired_shot(src_working_list[0], ref_list[0])
     ):
         candidate = _solve_paired_working_lut(
             src_working=src_working_list[0],
-            ref_rgb=np.asarray(ref_list[0], dtype=np.float64),
+            ref_rgb=ref_list[0],
             size=size,
             strength=strength,
             skin_protect=skin_protect,
@@ -759,35 +1007,55 @@ def solve_lut(
             lut_working = candidate
 
     if lut_working is None:
+        n_eff = min(len(src_working_list), len(ref_list))
+        pool_conf = float(np.clip((n_eff - 1.0) / 3.0, 0.0, 1.0))
+        is_bal = mode_key == "balanced"
+
         per_src_budget = max(2048, max_samples // len(src_working_list))
+        src_srgbs = []
         src_labs = []
         src_weights = []
         for src_w in src_working_list:
-            s_samp = _subsample_rgb(src_w, per_src_budget)
+            s_samp = _subsample_rgb(np.clip(src_w, 0.0, 1.0), per_src_budget)
             s_lab = srgb_to_oklab(s_samp)
             s_w = _density_weights(s_lab)
             s_w = s_w / max(float(np.sum(s_w)), 1e-12)
+            src_srgbs.append(s_samp)
             src_labs.append(s_lab)
             src_weights.append(s_w)
 
+        src_srgb = np.concatenate(src_srgbs, axis=0)
         src_lab = np.concatenate(src_labs, axis=0)
         w_src_dens = np.concatenate(src_weights, axis=0)
 
         per_ref_budget = max(2048, max_samples // len(ref_list))
+        ref_srgbs = []
         ref_labs = []
         ref_weights = []
         for ref in ref_list:
             r_samp = _subsample_rgb(np.clip(np.asarray(ref, dtype=np.float64), 0.0, 1.0), per_ref_budget)
             r_lab = srgb_to_oklab(r_samp)
             r_w = _density_weights(r_lab)
-            # Equal total weight per reference still regardless of resolution
             r_w = r_w / max(float(np.sum(r_w)), 1e-12)
+            ref_srgbs.append(r_samp)
             ref_labs.append(r_lab)
             ref_weights.append(r_w)
 
+        ref_srgb = np.concatenate(ref_srgbs, axis=0)
         ref_lab = np.concatenate(ref_labs, axis=0)
         w_ref_dens = np.concatenate(ref_weights, axis=0)
 
+        mu_s_g, cov_s_g = _strict_neutral_mean(src_lab[:, 1:3], w_src_dens, sigma=0.055)
+        mu_r_g, cov_r_g = _strict_neutral_mean(ref_lab[:, 1:3], w_ref_dens, sigma=0.055)
+        glob_shift = mu_r_g - mu_s_g
+        glob_neu_conf = float(np.clip((min(cov_s_g, cov_r_g) - 0.02) / 0.14, 0.0, 1.0))
+
+        grid65 = np.linspace(0.0, 1.0, 65, dtype=np.float64)
+        ep_gain = (0.36 if is_bal else 0.52) * (1.0 - pool_conf)
+        srgb_ep_y = _srgb_endpoint_curve(
+            src_srgb, ref_srgb, ep_gain=ep_gain, neu_gate=max(glob_neu_conf, 0.25)
+        )
+        srgb_ep_pchip = PchipInterpolator(grid65, srgb_ep_y, extrapolate=True)
         l_curve = _fit_luminance_curve(
             src_lab[:, 0],
             w_src_dens,
@@ -797,61 +1065,93 @@ def solve_lut(
             highlight_rolloff=0.0,
         )
 
-        # Compute per-band neutral-anchored means and regularized 2x2 MKL transport
+        sat_ratio, sat_conf = _hue_sector_sat_ratio(
+            src_lab[:, 1:3], w_src_dens, ref_lab[:, 1:3], w_ref_dens
+        )
+
         eye2 = np.eye(2, dtype=np.float64)
-        mkl_alpha = cfg["mkl_alpha"]
-        shift_alpha = cfg["shift_alpha"]
+        mkl_alpha = (
+            cfg["mkl_alpha"] * pool_conf
+            if is_bal
+            else cfg["mkl_alpha"] * pool_conf + 0.08 * (1.0 - pool_conf) * glob_neu_conf
+        )
+        sat_alpha = (0.50 if is_bal else 0.74) * (1.0 - pool_conf) * sat_conf
+        shift_alpha = (
+            (1.0 - pool_conf) * (0.62 if is_bal else 0.90) + pool_conf * cfg["shift_alpha"]
+        )
         shift_max_scale = cfg["shift_max_scale"]
         shift_max_base = cfg["shift_max_base"]
+
         band_transforms: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
         for c_k in _BAND_CENTERS:
             ws = w_src_dens * np.exp(-0.5 * ((src_lab[:, 0] - c_k) / _BAND_SIGMA) ** 2)
             wr = w_ref_dens * np.exp(-0.5 * ((ref_lab[:, 0] - c_k) / _BAND_SIGMA) ** 2)
 
-            mu_s, cov_s, cov_neu_s = _huber_mean_cov(src_lab[:, 1:3], ws)
-            mu_r, cov_r, cov_neu_r = _huber_mean_cov(ref_lab[:, 1:3], wr)
-            t_k = (1.0 - mkl_alpha) * eye2 + mkl_alpha * _regularized_mkl_2x2(cov_s, cov_r)
+            mu_s_h, cov_s, cov_neu_s = _huber_mean_cov(src_lab[:, 1:3], ws)
+            mu_r_h, cov_r, cov_neu_r = _huber_mean_cov(ref_lab[:, 1:3], wr)
+            mu_s_n, sup_s = _strict_neutral_mean(src_lab[:, 1:3], ws, sigma=0.055)
+            mu_r_n, sup_r = _strict_neutral_mean(ref_lab[:, 1:3], wr, sigma=0.055)
 
-            # Shrink extreme neutral-axis shifts when reference band lacks neutral support
-            neu_confidence = np.clip(min(cov_neu_s, cov_neu_r) / 0.18, 0.15, 1.0)
-            shift = shift_alpha * (mu_r - mu_s)
+            mu_s_use = (1.0 - pool_conf) * mu_s_n + pool_conf * mu_s_h
+            mu_r_use = (1.0 - pool_conf) * mu_r_n + pool_conf * mu_r_h
+
+            band_sup = float(np.clip((min(sup_s, sup_r) - 0.02) / 0.14, 0.0, 1.0))
+            raw_shift = mu_r_use - mu_s_use
+            eb_w = pool_conf + (1.0 - pool_conf) * (0.50 * band_sup + 0.15)
+            shrunk_shift = eb_w * raw_shift + (1.0 - eb_w) * glob_shift
+
+            neu_conf_1 = max(band_sup, 0.75 * glob_neu_conf)
+            neu_conf_m = float(np.clip(min(cov_neu_s, cov_neu_r) / 0.18, 0.15, 1.0))
+            shift = shift_alpha * ((1.0 - pool_conf) * neu_conf_1 + pool_conf) * shrunk_shift
+
             shift_norm = float(np.hypot(shift[0], shift[1]))
-            max_shift = shift_max_scale * neu_confidence + shift_max_base
+            max_shift = (
+                (0.048 * neu_conf_1 + 0.004 if is_bal else 0.066 * neu_conf_1 + 0.006)
+                * (1.0 - pool_conf)
+                + (shift_max_scale * neu_conf_m + shift_max_base) * pool_conf
+            )
             if shift_norm > max_shift:
                 shift = shift * (max_shift / shift_norm)
-            mu_r_safe = mu_s + shift
-            band_transforms.append((mu_s, mu_r_safe, t_k))
 
-        # Evaluate 5-band MKL on sampled source pixels, then fit smooth k=1,2,3 hue-harmonic residual
+            s_iso = 1.0 + sat_alpha * (sat_ratio - 1.0)
+            t_k = (1.0 - mkl_alpha) * (s_iso * eye2) + mkl_alpha * _regularized_mkl_2x2(cov_s, cov_r)
+            band_transforms.append((mu_s_use, mu_s_use + shift, t_k))
+
         raw_gs = np.exp(-0.5 * ((src_lab[:, 0:1] - _BAND_CENTERS[None, :]) / _BAND_SIGMA) ** 2)
         g_src = raw_gs / np.maximum(np.sum(raw_gs, axis=1, keepdims=True), 1e-12)
         ab_src_mkl = np.zeros_like(src_lab[:, 1:3])
         for k, (mu_s, mu_r, t_k) in enumerate(band_transforms):
-            ab_src_mkl += g_src[:, k : k + 1] * (mu_r[None, :] + (src_lab[:, 1:3] - mu_s[None, :]) @ t_k.T)
+            ab_src_mkl += g_src[:, k : k + 1] * (
+                mu_r[None, :] + (src_lab[:, 1:3] - mu_s[None, :]) @ t_k.T
+            )
 
+        hue_alpha_eff = cfg["hue_alpha"] * pool_conf + (0.06 if is_bal else 0.18) * (1.0 - pool_conf)
+        sat_h_alpha_eff = cfg["sat_alpha"] * pool_conf + (0.08 if is_bal else 0.20) * (1.0 - pool_conf)
         coef_hue, coef_sat = _fit_hue_harmonic_residual(
             ab_src_mkl=ab_src_mkl,
             w_src=w_src_dens,
             ab_ref=ref_lab[:, 1:3],
             w_ref=w_ref_dens,
-            hue_alpha=cfg["hue_alpha"],
-            sat_alpha=cfg["sat_alpha"],
+            hue_alpha=hue_alpha_eff,
+            sat_alpha=sat_h_alpha_eff,
             max_hue_rad=cfg["max_hue_rad"],
             max_log_sat=cfg["max_log_sat"],
         )
 
-        # Evaluate continuous mapping over the uniform working sRGB lattice
         grid_flat = ident.reshape((-1, 3))
-        lab_in = srgb_to_oklab(grid_flat)
+        toned_flat = np.clip(srgb_ep_pchip(grid_flat), 0.0, 1.0)
+        lab_in = srgb_to_oklab(toned_flat)
+        lab_orig = srgb_to_oklab(grid_flat)
 
-        luma_alpha = cfg["luma_alpha"]
-        l_out = (1.0 - luma_alpha) * lab_in[:, 0] + luma_alpha * np.clip(l_curve(lab_in[:, 0]), 0.0, 1.0)
+        luma_alpha = cfg["luma_alpha"] * pool_conf
+        l_out = (1.0 - luma_alpha) * lab_in[:, 0] + luma_alpha * np.clip(
+            l_curve(lab_orig[:, 0]), 0.0, 1.0
+        )
         if shadow_lift != 0.0:
             l_out = np.clip(l_out + shadow_lift * 0.14 * np.power(1.0 - l_out, 3.0), 0.0, 1.0)
         if highlight_rolloff != 0.0:
             l_out = np.clip(l_out - highlight_rolloff * 0.14 * np.power(l_out, 3.0), 0.0, 1.0)
 
-        # Normalized Gaussian band weights evaluated at input L
         raw_g = np.exp(-0.5 * ((lab_in[:, 0:1] - _BAND_CENTERS[None, :]) / _BAND_SIGMA) ** 2)
         g_weights = raw_g / np.maximum(np.sum(raw_g, axis=1, keepdims=True), 1e-12)
 
@@ -870,7 +1170,7 @@ def solve_lut(
         )
 
         lab_out = np.column_stack([l_out, ab_out])
-        lab_out = _apply_skin_guard(lab_in, lab_out, skin_protect=skin_protect)
+        lab_out = _apply_skin_guard(lab_orig, lab_out, skin_protect=skin_protect)
 
         srgb_out = np.clip(oklab_to_srgb(lab_out), 0.0, 1.0).reshape((size, size, size, 3))
         srgb_out = _laplacian_smooth_3d(srgb_out, smoothness=smoothness)
@@ -882,8 +1182,13 @@ def solve_lut(
         lut_working = np.clip(srgb_out, 0.0, 1.0)
 
     if idt_key == "srgb":
-        return lut_working
+        result = lut_working
+    else:
+        grid_working = apply_idt(ident, idt=idt_key)
+        result = np.clip(apply_lut(grid_working, lut_working), 0.0, 1.0)
 
-    # Compose IDT into the 3D LUT input so Log/Rec709 cubes map Source -> Graded Display directly
-    grid_working = apply_idt(ident, idt=idt_key)
-    return np.clip(apply_lut(grid_working, lut_working), 0.0, 1.0)
+    if not _is_identity_trim(trim):
+        result = apply_colorist_trim(
+            result, trim, enforce_monotone=(idt_key in ("srgb", "rec709"))
+        )
+    return result

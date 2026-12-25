@@ -218,7 +218,7 @@ export function parseCube(text: string): Lut3D {
     }
     if (line.startsWith('DOMAIN_MIN')) {
       const parts = line.split(/\s+/).slice(1).map(Number);
-      if (parts.length !== 3 || parts.some(Number.isNaN)) {
+      if (parts.length !== 3 || parts.some((v) => !Number.isFinite(v))) {
         throw new Error(`Invalid DOMAIN_MIN: ${line}`);
       }
       domainMin = [parts[0]!, parts[1]!, parts[2]!];
@@ -226,7 +226,7 @@ export function parseCube(text: string): Lut3D {
     }
     if (line.startsWith('DOMAIN_MAX')) {
       const parts = line.split(/\s+/).slice(1).map(Number);
-      if (parts.length !== 3 || parts.some(Number.isNaN)) {
+      if (parts.length !== 3 || parts.some((v) => !Number.isFinite(v))) {
         throw new Error(`Invalid DOMAIN_MAX: ${line}`);
       }
       domainMax = [parts[0]!, parts[1]!, parts[2]!];
@@ -241,7 +241,7 @@ export function parseCube(text: string): Lut3D {
       const r = Number(parts[0]);
       const g = Number(parts[1]);
       const b = Number(parts[2]);
-      if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) {
+      if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) {
         throw new Error(`Invalid LUT entry: ${line}`);
       }
       values.push(r, g, b);
@@ -298,6 +298,11 @@ export function generateHaldClut(lut: Lut3D): HaldClutImage {
 export function inspectLut(lut: Lut3D): LutInspection {
   const size = lut.size;
   const data = lut.data;
+  for (let i = 0; i < data.length; i++) {
+    if (!Number.isFinite(data[i]!)) {
+      throw new Error('LUT contains non-finite values');
+    }
+  }
   const eps = 1e-6;
 
   let inversions = 0;

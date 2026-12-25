@@ -24,9 +24,34 @@ from bench.baselines import (
     fit_reinhard_lab,
 )
 from bench.cinematic_luts import build_cinematic_luts
-from lut_match.color import ciede2000, rgb_to_lab, srgb_to_oklab
+from lut_match.color import (
+    _M_SGAMUT3CINE_TO_REC709,
+    apply_idt,
+    ciede2000,
+    rgb_to_lab,
+    srgb_to_linear,
+    srgb_to_oklab,
+)
 from lut_match.io import apply_lut, identity_lut, inspect_lut
 from lut_match.solver import solve_lut
+
+_M_REC709_TO_SGAMUT3CINE = np.linalg.inv(_M_SGAMUT3CINE_TO_REC709)
+
+
+def _encode_slog3(rgb_srgb: np.ndarray) -> np.ndarray:
+    """Invert apply_idt(..., 'slog3') into realistic Sony S-Log3 / S-Gamut3.Cine camera footage."""
+    disp = srgb_to_linear(np.clip(rgb_srgb, 0.0, 0.96))
+    a = 0.12 * (1.0 - disp)
+    b = 1.0 - 0.85 * disp
+    c = -0.95 * disp
+    rec709 = (-b + np.sqrt(np.maximum(b * b - 4.0 * a * c, 0.0))) / np.maximum(2.0 * a, 1e-12)
+    sgamut = rec709 @ _M_REC709_TO_SGAMUT3CINE.T
+    t = np.where(
+        sgamut >= 0.01125,
+        420.0 + np.log10(np.maximum((sgamut + 0.01) / 0.19, 1e-9)) * 261.5,
+        sgamut * (171.2102946929 - 95.0) / 0.01125 + 95.0,
+    )
+    return np.clip(t / 1023.0, 0.0, 1.0)
 
 DEFAULT_KODAK_DIR = Path("data/kodak24")
 PORTRAIT_NAMES = {"kodim04", "kodim15", "kodim17", "kodim18", "kodim19"}
@@ -185,6 +210,12 @@ def run_kodak_benchmark(
         "roughness": [],
         "inversion_rate": [],
     }
+    slog3_methods = ["lut_match", "lut_match_creative", "idt_only", "reinhard_lab", "mkl_oklab"]
+    acc_r4_slog3: dict[str, dict[str, list[float]]] = {
+        m: {"de00": [], "skin_de00": []} for m in slog3_methods
+    }
+    slog3_photos = {name: _encode_slog3(rgb) for name, rgb in photos.items()}
+    slog3_idt_photos = {name: apply_idt(rgb, idt="slog3") for name, rgb in slog3_photos.items()}
 
     for _, gt_lut in luts.items():
         gt_graded = {name: apply_lut(rgb, gt_lut) for name, rgb in photos.items()}
@@ -256,6 +287,31 @@ def run_kodak_benchmark(
             acc_r3_creative["roughness"].append(cr_info["laplacian_roughness"])
             acc_r3_creative["inversion_rate"].append(cr_info["inversion_rate"])
 
+            # Regime 4: Real Camera S-Log3 -> Graded Display Look (src=S-Log3(A), ref=LUT_k(B) -> test S-Log3(C))
+            src_log = slog3_photos[src_name]
+            src_idt = slog3_idt_photos[src_name]
+            test_log = slog3_photos[test_name]
+            test_idt = slog3_idt_photos[test_name]
+            gt_log_lab = rgb_to_lab(apply_lut(test_idt, gt_lut))
+
+            lut_log_bal = solve_lut(src_log, ref_rgb, size=33, skin_protect=0.5, mode="balanced", idt="slog3")
+            lut_log_cre = solve_lut(src_log, ref_rgb, size=33, skin_protect=0.5, mode="creative", idt="slog3")
+            rh_log_lut, _ = fit_reinhard_lab(src_idt, ref_rgb, size=33)
+            mkl_log_lut, _ = fit_mkl_oklab(src_idt, ref_rgb, size=33)
+
+            r4_preds = {
+                "lut_match": apply_lut(test_log, lut_log_bal),
+                "lut_match_creative": apply_lut(test_log, lut_log_cre),
+                "idt_only": test_idt,
+                "reinhard_lab": apply_lut(test_idt, rh_log_lut),
+                "mkl_oklab": apply_lut(test_idt, mkl_log_lut),
+            }
+            for m_name, pred_img in r4_preds.items():
+                de_log = ciede2000(rgb_to_lab(pred_img), gt_log_lab)
+                acc_r4_slog3[m_name]["de00"].append(float(np.mean(de_log)))
+                if np.sum(smask) >= 64:
+                    acc_r4_slog3[m_name]["skin_de00"].append(float(np.mean(de_log[smask])))
+
     def _summarize(acc: dict[str, dict[str, list[float]]]) -> dict[str, dict[str, float]]:
         return {m: {k: float(np.mean(v)) for k, v in metrics.items()} for m, metrics in acc.items()}
 
@@ -263,6 +319,7 @@ def run_kodak_benchmark(
     summary_r2 = _summarize(acc_r2)
     summary_r3 = _summarize(acc_r3)
     summary_r3_creative = {k: float(np.mean(v)) for k, v in acc_r3_creative.items()}
+    summary_r4_slog3 = _summarize(acc_r4_slog3)
 
     best_r1_base = min(summary_r1[m]["de00"] for m in methods if m != "lut_match")
     best_r2_transfer = min(summary_r2[m]["de00"] for m in transfer_baselines)
@@ -281,11 +338,15 @@ def run_kodak_benchmark(
         "multi_still_summary": summary_r2,
         "cross_summary": summary_r3,
         "creative_cross_summary": summary_r3_creative,
+        "slog3_to_look_summary": summary_r4_slog3,
         "gains": {
             "paired_de00_reduction_pct": 100.0 * (best_r1_base - summary_r1["lut_match"]["de00"]) / best_r1_base,
             "paired_vs_identity_pct": 100.0 * (summary_r1["identity"]["de00"] - summary_r1["lut_match"]["de00"]) / summary_r1["identity"]["de00"],
             "multi_still_vs_identity_pct": 100.0 * (summary_r2["identity"]["de00"] - summary_r2["lut_match"]["de00"]) / summary_r2["identity"]["de00"],
             "multi_still_vs_best_transfer_pct": 100.0 * (best_r2_transfer - summary_r2["lut_match"]["de00"]) / best_r2_transfer,
+            "cross_vs_identity_pct": 100.0 * (summary_r3["identity"]["cross_de00"] - summary_r3["lut_match"]["cross_de00"]) / summary_r3["identity"]["cross_de00"],
+            "creative_cross_vs_identity_pct": 100.0 * (summary_r3["identity"]["cross_de00"] - summary_r3_creative["cross_de00"]) / summary_r3["identity"]["cross_de00"],
+            "slog3_vs_idt_only_pct": 100.0 * (summary_r4_slog3["idt_only"]["de00"] - summary_r4_slog3["lut_match"]["de00"]) / summary_r4_slog3["idt_only"]["de00"],
             "cross_de00_reduction_pct": 100.0 * (best_r3_transfer - summary_r3["lut_match"]["cross_de00"]) / best_r3_transfer,
             "cross_skin_de00_reduction_pct": 100.0 * (best_r3_skin_transfer - summary_r3["lut_match"]["skin_de00"]) / best_r3_skin_transfer,
             "roughness_reduction_pct": 100.0 * (best_r3_rough - summary_r3["lut_match"]["roughness"]) / best_r3_rough,
@@ -515,10 +576,20 @@ def _print_kodak_table(report: dict[str, Any]) -> None:
         f"{cr['skin_hue_err']:>11.2f}° | {cr['roughness']:>9.5f} | {cr['inversion_rate'] * 100.0:>10.4f}%"
     )
 
+    if "slog3_to_look_summary" in report:
+        print(f"\n4) Real Camera S-Log3 -> Graded Display Look (src=S-Log3(A), ref=LUT_k(B) -> test S-Log3(C), {report['n_cross_trials']} trials)")
+        h4 = f"{'Method':<20} | {'dE00':>8} | {'Skin dE00':>9}"
+        print(h4)
+        print("-" * len(h4))
+        for m_name, row in report["slog3_to_look_summary"].items():
+            print(f"{m_name:<20} | {row['de00']:>8.3f} | {row['skin_de00']:>9.3f}")
+
     g = report["gains"]
     print("\nKodak-24 Summary Gains:")
     print(f"  Paired dE00 vs identity / best baseline: {g['paired_vs_identity_pct']:.1f}% / {g['paired_de00_reduction_pct']:.1f}%")
     print(f"  Multi-still dE00 vs identity / transfer: {g['multi_still_vs_identity_pct']:.1f}% / {g['multi_still_vs_best_transfer_pct']:.1f}%")
+    print(f"  Single-still vs identity (Bal / Cre):    {g.get('cross_vs_identity_pct', 0.0):.1f}% / {g.get('creative_cross_vs_identity_pct', 0.0):.1f}%")
+    print(f"  S-Log3->Look vs IDT-only:                {g.get('slog3_vs_idt_only_pct', 0.0):.1f}%")
     print(f"  Single-still cross dE00 vs transfer:     {g['cross_de00_reduction_pct']:.1f}% (skin: {g['cross_skin_de00_reduction_pct']:.1f}%)")
     print(f"  Max lut_match inversion rate:            {g['lut_match_inversion_rate'] * 100.0:.4f}%")
 

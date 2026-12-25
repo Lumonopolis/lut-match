@@ -1,10 +1,10 @@
 # lut-match Benchmarks & Verification
 
-Full quantitative evaluation, visual contact sheets, and Python ↔ TypeScript parity verification for `lut-match`.
+Full quantitative evaluation, hands-on OSS rival comparison, visual contact sheets, and Python ↔ TypeScript parity verification for `lut-match` `v0.2.0`.
 
 ## 1. Real-Photo Kodak-24 Benchmark (24 Photographs × 15 Cinematic LUTs)
 
-Evaluated on held-out real photographs from the public-domain Kodak-24 suite using OKLab Luma + Tone + Hue-Harmonic (`k=1..3` Fourier) + Chroma transport with smooth 3D lattice projection ([bench/run_kodak_bench.py](bench/run_kodak_bench.py), [bench/results_kodak.json](bench/results_kodak.json)). Every table includes the no-op `identity` LUT explicitly.
+Evaluated on held-out real photographs from the public-domain Kodak-24 suite using content-invariant OKLab decomposition (film endpoint curve + origin-anchored narrow-chroma neutral split-toning + shared-hue saturation ratio + `k=1..3` Fourier hue-harmonic residual + cyclic PAVA monotone lattice projection; [bench/run_kodak_bench.py](bench/run_kodak_bench.py), [bench/results_kodak.json](bench/results_kodak.json)). Every table includes the no-op `identity` (or `idt_only`) baseline explicitly.
 
 ### Paired Look Recovery (`src = A, ref = LUT_k(A) → held-out photo C`, 90 trials)
 
@@ -32,18 +32,32 @@ Evaluated across 12 seeded random disjoint splits of Kodak-24 (5 ungraded source
 | hist_match | 9.132 | 8.174 | 0.04025 | 0.0000% |
 | hm_mvgd_hm | 9.584 | 9.708 | 0.03549 | 5.1348% |
 
-### Single-Still Cross-Scene Robustness (`src = A, ref = LUT_k(B) → held-out photo C`, 90 trials)
+### Single-Still Cross-Scene Transfer (`src = A, ref = LUT_k(B) → held-out photo C`, 90 trials)
+
+Both `Balanced` (`-15.0%` vs Identity) and `Creative` (`-11.7%` vs Identity) now decisively outperform doing nothing while cutting error by `59.6%` (`66.2%` on skin) versus the strongest statistical transfer baseline:
 
 | Method | Cross ΔE00 ↓ | Skin ΔE00 ↓ | Skin Hue Err ↓ | Roughness ↓ | Inversion % |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| identity | 5.987 | 5.588 | 7.82° | 0.00000 | 0.0000% |
-| **lut-match (`balanced`)** | **6.006** | **5.978** | **12.06°** | **0.00644** | **0.0000%** |
-| `lut-match (creative)` | 7.593 | 7.514 | 15.74° | 0.00811 | **0.0000%** |
+| **lut-match (`balanced`)** | **5.089** | **4.855** | 8.61° | **0.00481** | **0.0000%** |
+| **lut-match (`creative`)** | **5.288** | **5.062** | 10.99° | 0.00583 | **0.0000%** |
+| identity | 5.987 | 5.588 | **7.82°** | 0.00000 | 0.0000% |
 | reinhard_lab | 12.590 | 15.600 | 32.10° | 0.05564 | 8.4572% |
 | mkl_oklab | 12.886 | 15.638 | 34.52° | 0.05576 | 10.5218% |
 | hist_match | 13.652 | 14.779 | 32.94° | 0.05681 | 0.0000% |
 | hm_mvgd_hm | 13.673 | 14.360 | 34.81° | 0.05297 | 5.4336% |
 | mkl_rgb | 13.834 | 16.169 | 35.85° | 0.02004 | 11.8536% |
+
+### Real Camera Sony S-Log3 → Graded Display Look (`src = S-Log3(A), ref = LUT_k(B) → held-out S-Log3(C)`, 90 trials)
+
+Single baked `33³` `.cube` LUT (`idt="slog3"`) evaluated directly on unseen Sony S-Log3 / S-Gamut3.Cine footage:
+
+| Method | ΔE00 ↓ | Skin ΔE00 ↓ |
+| --- | ---: | ---: |
+| **lut-match (`balanced`)** | **5.169** | **4.871** |
+| **lut-match (`creative`)** | **5.398** | **5.119** |
+| idt_only (Rec.709 CST, no look) | 6.000 | 5.587 |
+| reinhard_lab (post-IDT) | 12.631 | 15.622 |
+| mkl_oklab (post-IDT) | 12.909 | 15.660 |
 
 ### Visual Contact Sheets
 
@@ -57,15 +71,28 @@ Self-contained benchmark requiring no external image downloads ([bench/results.j
 
 - **Paired look recovery (90 trials):** `1.289` ΔE00 (`-77.7%` vs `identity` `5.770`, beats `mkl_oklab` `1.292` with `0.0000%` inversions vs `3.78%`).
 - **Unbiased 5-still transfer (180 trials):** `4.562` ΔE00 (`-22.8%` vs `identity` `5.911`, `-51.7%` vs best pooled baseline `reinhard_lab` `9.451`, `0.0000%` inversions).
-- **Single-still cross-scene & adversarial robustness (90 cross + 45 adversarial trials):** `7.173` cross ΔE00 (`-64.7%` vs `hist_match` `20.328`), `5.714` adversarial skin ΔE00 (`-68.3%` vs `reinhard_lab` `18.050`), `0.00618` roughness (`-74.9%` vs `mkl_rgb`), `0.0000%` inversions.
+- **Single-still cross-scene & adversarial robustness (90 cross + 45 adversarial trials):** `4.988` cross ΔE00 (`-13.6%` vs `identity` `5.770`, `-75.5%` vs `hist_match` `20.328`), `4.208` adversarial skin ΔE00 (`-22.7%` vs `identity` `5.447`, `-76.7%` vs `reinhard_lab` `18.050`), `0.00449` roughness (`-81.8%` vs `mkl_rgb`), `0.0000%` inversions.
 
-## 3. Python ↔ TypeScript Parity (All 6 IDTs & Both Modes)
+## 3. Hands-On Comparison vs Existing Open-Source Tools
 
-Verified by `python bench/verify_py_ts_parity.py` across 12 test cases (`srgb`, `rec709`, `apple-log`, `slog3`, `vlog`, `clog3`, `balanced`, `creative`, multi-still, and adversarial neon-red):
+Inspected directly against source code and workflows of comparable open-source repositories:
 
-- **Max entry abs diff:** `2.98e-08` to `5.88e-08` (all `< 1e-7`)
-- **Steady-state Node V8 `33³` solve latency:** `8–30 ms`
+| Tool | License | Unrelated Still → LUT | Zero-Inversion 3D Cube | Live Video & 3D Lattice Studio | Lightroom `.xmp` | Camera Log IDTs |
+| --- | --- | --- | --- | --- | --- | --- |
+| **lut-match `v0.2.0`** | **MIT** | **Yes** (`5.09` ΔE00, beats Identity) | **Yes** (`0.00%` PAVA) | **Yes** (60 fps WebGL2 + 3-way wheels) | **Yes** (`32³` DNG RGBTable) | **6** (`srgb`, `rec709`, Apple/S/V/C-Log) |
+| `hahnec/color-matcher` | GPL-3.0 | Pixel transfer only (`12.6–13.8` ΔE00) | No (`5–12%` inversions) | No | No | No |
+| `ozwaldorf/lutgen-rs` | MIT | Discrete palette themes only | No | No | No | No |
+| `cameramanben/LUTCalc` | GPL-2.0 | No (technical camera math only) | N/A | Static preview | No | Yes (extensive) |
+| `illuminascent/img2lut` | GPL-3.0 | No (requires synthetic grid pass) | No | No | No | No |
+
+## 4. Python ↔ TypeScript Parity (All 6 IDTs, Trim & `.xmp` Cross-Codec)
+
+Verified by `python bench/verify_py_ts_parity.py` across 13 cases (`srgb`, `rec709`, `apple-log`, `slog3`, `vlog`, `clog3`, `balanced`, `creative`, multi-still, adversarial neon-red, and full 11-parameter `ColoristTrim`):
+
+- **Max entry abs diff:** `2.98e-08` to `5.87e-08` across all 12 solver cases; `2.18e-07` with full `ColoristTrim`
+- **Steady-state Node V8 `33³` solve latency:** `17–44 ms` (`< 2 ms` for post-fit `applyColoristTrim`)
 - **sRGB & Rec.709 monotonicity inversions:** `0` across all cases
+- **Adobe Lightroom `.xmp` cross-codec parity:** Python-serialized `.xmp` decoded cleanly by zero-dep TS `parseXmpProfile` and TS-serialized `.xmp` decoded cleanly by Python `zlib.decompress` + `parse_xmp_profile` with `<= 1/65535` (`1.53e-05`) 16-bit precision
 
 ## Reproducing All Checks
 

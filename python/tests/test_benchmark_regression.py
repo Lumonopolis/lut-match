@@ -73,3 +73,13 @@ def test_saved_full_benchmark_results_meet_targets():
     assert data["paired_summary"]["lut_match"]["inversion_rate"] == 0.0
     assert data["multi_still_summary"]["lut_match"]["inversion_rate"] == 0.0
     assert gains["lut_match_inversion_rate"] == 0.0
+    assert data["summary"]["lut_match"]["cross_de00"] < data["summary"]["identity"]["cross_de00"]
+    assert data["summary"]["lut_match"]["adv_skin_de00"] < data["summary"]["identity"]["adv_skin_de00"]
+
+    kodak_path = ROOT / "bench" / "results_kodak.json"
+    if kodak_path.exists():
+        kd = json.loads(kodak_path.read_text(encoding="utf-8"))
+        assert kd["cross_summary"]["lut_match"]["cross_de00"] < kd["cross_summary"]["identity"]["cross_de00"]
+        assert kd["creative_cross_summary"]["cross_de00"] < kd["cross_summary"]["identity"]["cross_de00"]
+        assert kd["slog3_to_look_summary"]["lut_match"]["de00"] < kd["slog3_to_look_summary"]["idt_only"]["de00"]
+        assert kd["gains"]["lut_match_inversion_rate"] == 0.0

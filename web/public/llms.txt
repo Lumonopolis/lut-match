@@ -1,20 +1,20 @@
 # lut-match
 
-> Fit smooth, zero-inversion Adobe `.cube` 3D LUTs (`17^3`, `33^3`, `65^3`) and Level-8 HaldCLUT PNGs from one or more unrelated reference stills locally in Python, TypeScript, and WebGL2. MIT licensed, deterministic math, zero neural weights.
+> Fit smooth, zero-inversion Adobe `.cube` 3D LUTs (`17^3`, `33^3`, `65^3`), Adobe Lightroom/ACR `.xmp` Creative Profiles (`32^3` DNG `RGBTable`), and Level-8 HaldCLUT PNGs from film stills locally in Python, TypeScript, and WebGL2. MIT licensed, deterministic math, zero neural weights.
 
 ## Links
 
-- [Browser Studio](https://lumonopolis.github.io/lut-match/): Zero-upload WebGL2 studio with split-wipe preview, live Vectorscope/Waveform/RGB Parade, and 1-click `.cube` / HaldCLUT export.
-- [GitHub Repository](https://github.com/Lumonopolis/lut-match): Full source code, CLI, tests, and visual contact sheets.
-- [README (Raw Markdown)](https://raw.githubusercontent.com/Lumonopolis/lut-match/main/README.md): Overview, ecosystem comparison, and quickstart.
-- [Benchmarks (Raw Markdown)](https://raw.githubusercontent.com/Lumonopolis/lut-match/main/BENCHMARKS.md): Kodak-24 real-photo 3-regime evaluation, synthetic suite, and 6-IDT Python/TS parity (`< 6e-8`).
+- [Browser Studio](https://lumonopolis.github.io/lut-match/): Zero-upload WebGL2 studio with 60 fps `<video>` & still grading, split-wipe, live 3-way colorist trim wheels, Vectorscope/Waveform/RGB Parade/3D RGB Lattice, and 1-click `.cube` / `.xmp` / HaldCLUT / PNG export.
+- [GitHub Repository](https://github.com/Lumonopolis/lut-match): Full source code, batch CLI, tests, and visual contact sheets.
+- [README (Raw Markdown)](https://raw.githubusercontent.com/Lumonopolis/lut-match/main/README.md): Overview, real-use showcase, and quickstart.
+- [Benchmarks (Raw Markdown)](https://raw.githubusercontent.com/Lumonopolis/lut-match/main/BENCHMARKS.md): Kodak-24 real-photo 4-regime evaluation (including Sony S-Log3-to-Look), synthetic suite, rival comparison, and 6-IDT + `.xmp` Python/TS parity (`< 2.2e-7`).
 - [PyPI (`lut-match`)](https://pypi.org/project/lut-match/): `pip install lut-match`
 - [npm (`lut-match-core`)](https://www.npmjs.com/package/lut-match-core): `npm install lut-match-core`
 
 ## Key Capabilities & Constraints
 
-- Works from 1 unrelated film still (`Creative` mode) or 3-5 pooled reference stills (`Balanced` mode) as well as paired before/after shots.
-- Strict `0.00%` monotonicity inversions on `srgb` and `rec709` working-space `.cube` LUTs via OKLab tone/hue-harmonic transport + cyclic PAVA projection.
-- Supports 6 Input Device Transforms: `srgb`, `rec709` (recommended behind a DaVinci Resolve CST node), `apple-log`, `slog3`, `vlog`, and `clog3`.
-- Kodak-24 benchmark (24 real photos x 15 cinematic LUTs): `1.43` dE00 paired, `4.16` dE00 5-still (vs `7.19` Reinhard), `6.01`/`7.59` single-still (`0.00%` inversions across all regimes).
-- Limitations: Global 3D LUTs cannot replicate spatial effects (film grain, halation, vignetting); single unrelated stills remain inherently ambiguous between scene palette and grade; baking wide-gamut Log IDTs introduces physically required negative off-diagonal matrix terms along extreme edges.
+- Content-invariant solver beats the no-op identity baseline even from 1 unrelated film still (`5.09` Balanced / `5.29` Creative vs `5.99` Identity on Kodak-24; `5.17` vs `6.00` IDT-only on real S-Log3-to-Look), and scales seamlessly to 3-5 pooled stills (`4.16` vs `7.19` Reinhard) and paired shots (`1.43`).
+- Strict `0.00%` monotonicity inversions on `srgb` and `rec709` working-space `.cube` LUTs via OKLab decomposition + cyclic PAVA projection, preserved through post-fit 3-way `ColoristTrim`.
+- Supports 6 Input Device Transforms: `srgb`, `rec709`, `apple-log`, `slog3`, `vlog`, and `clog3`.
+- Exports Adobe `.cube`, spec-exact Adobe Lightroom/ACR `.xmp` Creative Profiles, Level-8 HaldCLUT PNGs, and includes `lut-match batch` recursive folder grading.
+- Limitations: Global 3D LUTs cannot replicate spatial effects (film grain, halation, vignetting); baking wide-gamut Log IDTs introduces physically required negative off-diagonal matrix terms along extreme gamut edges.

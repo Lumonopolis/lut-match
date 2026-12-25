@@ -1,13 +1,32 @@
 from __future__ import annotations
 
+import hashlib
+import math
 from pathlib import Path
 import re
+import struct
 from typing import Any
+from xml.sax.saxutils import escape as _xml_escape
+import zlib
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 
 from lut_match.color import srgb_to_oklab
+
+_ADOBE_Z85_ENCODE = (
+    "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    ".-:+=^!/*?`'|()[]{}@%$#"
+)
+_ADOBE_Z85_DECODE = {ch: idx for idx, ch in enumerate(_ADOBE_Z85_ENCODE)}
+_DNG_RGB_TABLE_TYPE = 1
+_DNG_RGB_TABLE_VERSION = 1
+_DNG_RGB_TABLE_DIMS = 3
+_DNG_MAX_DIVISIONS_3D = 32
+_DNG_MIN_RAW_BYTES = 16 + (2 ** 3) * 3 * 2 + 28
+_DNG_MAX_RAW_BYTES = 16 + (_DNG_MAX_DIVISIONS_3D ** 3) * 3 * 2 + 28
+_XML_ILLEGAL_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]+")
+_XML_ENTITY_RE = re.compile(r"&(amp|lt|gt|quot|apos|#\d+|#x[0-9A-Fa-f]+);")
 
 
 def identity_lut(size: int = 33) -> np.ndarray:
@@ -59,7 +78,10 @@ def load_cube(path: str | Path) -> tuple[np.ndarray, dict[str, Any]]:
             else:
                 if len(parts) != 3:
                     raise ValueError(f"Invalid LUT data entry: {raw_line.strip()}")
-                entries.append([float(parts[0]), float(parts[1]), float(parts[2])])
+                vals = [float(parts[0]), float(parts[1]), float(parts[2])]
+                if not all(math.isfinite(v) for v in vals):
+                    raise ValueError(f"Non-finite LUT data entry: {raw_line.strip()}")
+                entries.append(vals)
 
     if size is None or size < 2:
         raise ValueError("Missing or invalid LUT_3D_SIZE header")
@@ -114,6 +136,10 @@ def apply_lut(image_rgb: np.ndarray, lut: np.ndarray) -> np.ndarray:
     orig_shape = img.shape
     if orig_shape[-1] != 3:
         raise ValueError(f"Expected last dimension 3, got {orig_shape}")
+    if not np.all(np.isfinite(table)):
+        raise ValueError("LUT contains non-finite values")
+    if not np.all(np.isfinite(img)):
+        img = np.nan_to_num(img, nan=0.0, posinf=1.0, neginf=0.0)
 
     n = table.shape[0]
     flat = np.clip(img.reshape((-1, 3)), 0.0, 1.0)
@@ -238,7 +264,8 @@ def load_image(path: str | Path) -> np.ndarray:
     if not p.exists():
         raise FileNotFoundError(f"Image file not found: {p}")
     with Image.open(p) as im:
-        rgb = im.convert("RGB")
+        oriented = ImageOps.exif_transpose(im)
+        rgb = oriented.convert("RGB")
         return np.asarray(rgb, dtype=np.float64) / 255.0
 
 
@@ -252,6 +279,8 @@ def save_image(image_rgb: np.ndarray, path: str | Path) -> None:
 def inspect_lut(lut: np.ndarray) -> dict[str, float]:
     """Compute structural quality metrics for a (N, N, N, 3) 3D LUT."""
     arr = np.asarray(lut, dtype=np.float64)
+    if not np.all(np.isfinite(arr)):
+        raise ValueError("LUT contains non-finite values")
     n = arr.shape[0]
     eps = 1e-6
 
@@ -316,3 +345,297 @@ def inspect_lut(lut: np.ndarray) -> dict[str, float]:
         "clipping_fraction": clipping_fraction,
         "skin_hue_shift_deg": skin_hue_shift_deg,
     }
+
+
+def _encode_adobe_z85(data: bytes) -> str:
+    n = len(data)
+    out: list[str] = []
+    tbl = _ADOBE_Z85_ENCODE
+    for off in range(0, n, 4):
+        rem = min(4, n - off)
+        b0 = data[off]
+        b1 = data[off + 1] if rem > 1 else 0
+        b2 = data[off + 2] if rem > 2 else 0
+        b3 = data[off + 3] if rem > 3 else 0
+        x0 = b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)
+        x1, r0 = divmod(x0, 85)
+        out.append(tbl[r0])
+        x2, r1 = divmod(x1, 85)
+        out.append(tbl[r1])
+        if rem == 1:
+            break
+        x3, r2 = divmod(x2, 85)
+        out.append(tbl[r2])
+        if rem == 2:
+            break
+        x4, r3 = divmod(x3, 85)
+        out.append(tbl[r3])
+        if rem == 3:
+            break
+        out.append(tbl[x4])
+    return "".join(out)
+
+
+def _decode_adobe_z85(text: str) -> bytes:
+    clean = re.sub(r"\s+", "", text)
+    n = len(clean)
+    if n % 5 == 1:
+        raise ValueError("Invalid Adobe Z85 length")
+    out = bytearray()
+    dec = _ADOBE_Z85_DECODE
+    for off in range(0, n, 5):
+        chunk = clean[off : off + 5]
+        val = 0
+        mul = 1
+        for ch in chunk:
+            d = dec.get(ch)
+            if d is None:
+                raise ValueError(f"Invalid Adobe Z85 character {ch!r}")
+            val += d * mul
+            mul *= 85
+        n_bytes = len(chunk) - 1
+        max_val = (1 << (n_bytes * 8)) - 1
+        if val > max_val:
+            raise ValueError("Adobe Z85 chunk overflow")
+        for b in range(n_bytes):
+            out.append((val >> (b * 8)) & 0xFF)
+    return bytes(out)
+
+
+def _sanitize_xml_text(text: str, fallback: str = "") -> str:
+    cleaned = _XML_ILLEGAL_CTRL_RE.sub("", text or "")
+    cleaned = re.sub(r"[\r\n]+", " ", cleaned).strip()
+    return cleaned or fallback
+
+
+def _xml_unescape_full(text: str) -> str:
+    named = {"amp": "&", "lt": "<", "gt": ">", "quot": '"', "apos": "'"}
+
+    def _repl(match: re.Match[str]) -> str:
+        tok = match.group(1)
+        if tok in named:
+            return named[tok]
+        code = int(tok[2:], 16) if tok.startswith("#x") else int(tok[1:], 10)
+        if code <= 0 or code > 0x10FFFF or (0xD800 <= code <= 0xDFFF):
+            raise ValueError(f"Invalid XML character reference &{tok};")
+        return chr(code)
+
+    return _XML_ENTITY_RE.sub(_repl, text)
+
+
+def serialize_xmp_profile(
+    lut: np.ndarray,
+    title: str = "lut-match",
+    group: str = "lut-match",
+    short_name: str | None = None,
+    description: str = "Generated by lut-match",
+) -> str:
+    """Serialize a (N, N, N, 3) 3D LUT as a Lightroom/ACR .xmp Creative Profile (32^3 DNG RGBTable)."""
+    arr = np.asarray(lut, dtype=np.float64)
+    if arr.ndim != 4 or arr.shape[0] != arr.shape[1] or arr.shape[1] != arr.shape[2] or arr.shape[3] != 3:
+        raise ValueError(f"Expected LUT shape (N, N, N, 3), got {arr.shape}")
+
+    div = _DNG_MAX_DIVISIONS_3D
+    ident32 = identity_lut(div)
+    lut32 = np.clip(apply_lut(ident32, arr), 0.0, 1.0)
+    q16 = np.floor(lut32 * 65535.0 + 0.5).astype(np.int64)
+
+    idx = np.arange(div, dtype=np.int64)
+    nop = (idx * 0xFFFF + (div >> 1)) // (div - 1)
+    # R outer, G middle, B inner — matches lut32 C-order shape (R, G, B, 3)
+    deltas = np.empty((div, div, div, 3), dtype="<u2")
+    deltas[..., 0] = (q16[..., 0] - nop[:, None, None]) & 0xFFFF
+    deltas[..., 1] = (q16[..., 1] - nop[None, :, None]) & 0xFFFF
+    deltas[..., 2] = (q16[..., 2] - nop[None, None, :]) & 0xFFFF
+
+    header = struct.pack(
+        "<4I",
+        _DNG_RGB_TABLE_TYPE,
+        _DNG_RGB_TABLE_VERSION,
+        _DNG_RGB_TABLE_DIMS,
+        div,
+    )
+    footer = struct.pack("<3I2d", 0, 1, 0, 0.0, 2.0)
+    raw = header + deltas.tobytes(order="C") + footer
+
+    table_id = hashlib.md5(raw).hexdigest().upper()
+    clean_title = _sanitize_xml_text(title, "lut-match")
+    clean_short = _sanitize_xml_text(short_name or clean_title, clean_title)
+    clean_group = _sanitize_xml_text(group, "lut-match")
+    clean_desc = _sanitize_xml_text(description, "")
+    uuid = hashlib.md5(f"lut-match:{table_id}:{clean_title}".encode("utf-8")).hexdigest().upper()
+
+    compressed = struct.pack("<I", len(raw)) + zlib.compress(raw, level=6)
+    encoded = _encode_adobe_z85(compressed)
+
+    esc_map = {'"': "&quot;", "'": "&apos;"}
+    e_title = _xml_escape(clean_title, esc_map)
+    e_short = _xml_escape(clean_short, esc_map)
+    e_group = _xml_escape(clean_group, esc_map)
+    e_desc = _xml_escape(clean_desc, esc_map)
+
+    return "\n".join(
+        [
+            '<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="Adobe XMP Core 7.0-c000">',
+            ' <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">',
+            '  <rdf:Description rdf:about=""',
+            '    xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"',
+            '    crs:PresetType="Look"',
+            '    crs:Cluster=""',
+            f'    crs:UUID="{uuid}"',
+            '    crs:SupportsAmount="True"',
+            '    crs:SupportsColor="True"',
+            '    crs:SupportsMonochrome="False"',
+            '    crs:SupportsHighDynamicRange="True"',
+            '    crs:SupportsNormalDynamicRange="True"',
+            '    crs:SupportsSceneReferred="True"',
+            '    crs:SupportsOutputReferred="True"',
+            '    crs:RequiresRGBTables="True"',
+            '    crs:CameraModelRestriction=""',
+            '    crs:Copyright=""',
+            '    crs:ContactInfo=""',
+            '    crs:Version="15.0"',
+            '    crs:ProcessVersion="11.0"',
+            f'    crs:RGBTable="{table_id}"',
+            '    crs:RGBTableAmount="1.000000"',
+            f'    crs:Table_{table_id}="{encoded}">',
+            "   <crs:Name>",
+            "    <rdf:Alt>",
+            f'     <rdf:li xml:lang="x-default">{e_title}</rdf:li>',
+            "    </rdf:Alt>",
+            "   </crs:Name>",
+            "   <crs:ShortName>",
+            "    <rdf:Alt>",
+            f'     <rdf:li xml:lang="x-default">{e_short}</rdf:li>',
+            "    </rdf:Alt>",
+            "   </crs:ShortName>",
+            "   <crs:SortName>",
+            "    <rdf:Alt>",
+            f'     <rdf:li xml:lang="x-default">{e_title}</rdf:li>',
+            "    </rdf:Alt>",
+            "   </crs:SortName>",
+            "   <crs:Group>",
+            "    <rdf:Alt>",
+            f'     <rdf:li xml:lang="x-default">{e_group}</rdf:li>',
+            "    </rdf:Alt>",
+            "   </crs:Group>",
+            "   <crs:Description>",
+            "    <rdf:Alt>",
+            f'     <rdf:li xml:lang="x-default">{e_desc}</rdf:li>',
+            "    </rdf:Alt>",
+            "   </crs:Description>",
+            "  </rdf:Description>",
+            " </rdf:RDF>",
+            "</x:xmpmeta>",
+            "",
+        ]
+    )
+
+
+def save_xmp_profile(
+    lut: np.ndarray,
+    path: str | Path,
+    title: str = "lut-match",
+    group: str = "lut-match",
+    short_name: str | None = None,
+    description: str = "Generated by lut-match",
+) -> None:
+    xml = serialize_xmp_profile(
+        lut, title=title, group=group, short_name=short_name, description=description
+    )
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(xml, encoding="utf-8")
+
+
+def parse_xmp_profile(xml: str) -> tuple[np.ndarray, dict[str, Any]]:
+    """Parse an Adobe Lightroom/ACR .xmp Creative Profile into a (D, D, D, 3) LUT and metadata."""
+    id_m = re.search(r"""crs:RGBTable\s*=\s*(?:"([0-9A-Fa-f]{32})"|'([0-9A-Fa-f]{32})')""", xml)
+    if not id_m:
+        raise ValueError("Missing crs:RGBTable fingerprint in XMP profile")
+    table_id = (id_m.group(1) or id_m.group(2)).upper()
+    tbl_m = re.search(
+        rf"""crs:Table_{table_id}\s*=\s*(?:"([^"]+)"|'([^']+)')""",
+        xml,
+        flags=re.IGNORECASE,
+    )
+    if not tbl_m:
+        raise ValueError(f"Missing crs:Table_{table_id} payload in XMP profile")
+
+    binary = _decode_adobe_z85(tbl_m.group(1) or tbl_m.group(2))
+    if len(binary) < 10:
+        raise ValueError("Truncated RGBTable binary stream")
+    (expected_size,) = struct.unpack_from("<I", binary, 0)
+    if expected_size < _DNG_MIN_RAW_BYTES or expected_size > _DNG_MAX_RAW_BYTES:
+        raise ValueError(
+            f"RGBTable declared size {expected_size} out of bounds [{_DNG_MIN_RAW_BYTES}, {_DNG_MAX_RAW_BYTES}]"
+        )
+    try:
+        decomp = zlib.decompressobj()
+        raw = decomp.decompress(binary[4:], _DNG_MAX_RAW_BYTES + 1)
+        if len(raw) > _DNG_MAX_RAW_BYTES or decomp.unconsumed_tail:
+            raise ValueError("RGBTable decompressed payload exceeds maximum allowed size")
+        raw += decomp.flush(_DNG_MAX_RAW_BYTES + 1 - len(raw))
+    except zlib.error as exc:
+        raise ValueError(f"Invalid RGBTable zlib stream: {exc}") from exc
+    if not decomp.eof or decomp.unused_data:
+        raise ValueError("Truncated or trailing data in RGBTable zlib stream")
+    if len(raw) != expected_size:
+        raise ValueError(f"RGBTable size mismatch: expected {expected_size}, got {len(raw)}")
+    computed_id = hashlib.md5(raw).hexdigest().upper()
+    if computed_id != table_id:
+        raise ValueError(f"RGBTable MD5 mismatch: expected {table_id}, got {computed_id}")
+
+    btt, ver, dims, div = struct.unpack_from("<4I", raw, 0)
+    if btt != _DNG_RGB_TABLE_TYPE or ver != _DNG_RGB_TABLE_VERSION or dims != _DNG_RGB_TABLE_DIMS:
+        raise ValueError(f"Unsupported RGBTable header ({btt}, {ver}, {dims})")
+    if div < 2 or div > _DNG_MAX_DIVISIONS_3D:
+        raise ValueError(f"Invalid RGBTable divisions {div}")
+
+    payload_bytes = div * div * div * 3 * 2
+    expected_raw = 16 + payload_bytes + 28
+    if len(raw) != expected_raw:
+        raise ValueError(f"RGBTable length mismatch: expected {expected_raw}, got {len(raw)}")
+
+    primaries, gamma, gamut_clip, min_amt, max_amt = struct.unpack_from("<3I2d", raw, 16 + payload_bytes)
+    if primaries >= 5 or gamma >= 5 or gamut_clip >= 2:
+        raise ValueError(f"Invalid RGBTable footer enums ({primaries}, {gamma}, {gamut_clip})")
+    if not (math.isfinite(min_amt) and math.isfinite(max_amt)) or min_amt < 0.0 or min_amt > 1.0 or max_amt < 1.0:
+        raise ValueError(f"Invalid RGBTable amount range [{min_amt}, {max_amt}]")
+    if primaries != 0 or gamma != 1:
+        raise ValueError(
+            f"Unsupported RGBTable color space (primaries={primaries}, gamma={gamma}); expected sRGB (0, 1)"
+        )
+
+    deltas = np.frombuffer(raw, dtype="<u2", count=div * div * div * 3, offset=16).reshape(
+        (div, div, div, 3)
+    ).astype(np.int64)
+
+    idx = np.arange(div, dtype=np.int64)
+    nop = (idx * 0xFFFF + (div >> 1)) // (div - 1)
+    lut = np.empty((div, div, div, 3), dtype=np.float64)
+    lut[..., 0] = ((deltas[..., 0] + nop[:, None, None]) & 0xFFFF) / 65535.0
+    lut[..., 1] = ((deltas[..., 1] + nop[None, :, None]) & 0xFFFF) / 65535.0
+    lut[..., 2] = ((deltas[..., 2] + nop[None, None, :]) & 0xFFFF) / 65535.0
+
+    def _extract(tag: str, default: str) -> str:
+        m = re.search(
+            rf"<crs:{tag}>[\s\S]*?<rdf:li[^>]*>([\s\S]*?)</rdf:li>[\s\S]*?</crs:{tag}>",
+            xml,
+        )
+        return _xml_unescape_full(m.group(1).strip()) if m else default
+
+    meta = {
+        "title": _extract("Name", "Imported XMP"),
+        "group": _extract("Group", "lut-match"),
+        "table_id": table_id,
+        "divisions": int(div),
+    }
+    return lut, meta
+
+
+def load_xmp_profile(path: str | Path) -> tuple[np.ndarray, dict[str, Any]]:
+    p = Path(path)
+    if not p.exists():
+        raise FileNotFoundError(f"XMP profile not found: {p}")
+    return parse_xmp_profile(p.read_text(encoding="utf-8"))

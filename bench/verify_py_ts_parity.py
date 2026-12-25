@@ -15,8 +15,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from bench.scenes import build_test_scenes
-from lut_match.io import inspect_lut
-from lut_match.solver import solve_lut
+from lut_match.io import inspect_lut, parse_xmp_profile, serialize_xmp_profile
+from lut_match.solver import ColoristTrim, solve_lut
 
 
 def _to_rgba_u8(rgb: np.ndarray) -> np.ndarray:
@@ -175,6 +175,31 @@ def main() -> int:
             "smoothness": 0.35,
             "strength": 1.0,
         },
+        {
+            "name": "colorist trim srgb",
+            "sources": [src_portrait],
+            "references": [ref_teal],
+            "idt": "srgb",
+            "mode": "balanced",
+            "skin_protect": 0.5,
+            "shadow_lift": 0.0,
+            "highlight_rolloff": 0.0,
+            "smoothness": 0.35,
+            "strength": 1.0,
+            "trim": {
+                "exposure": 0.18,
+                "contrast": 0.25,
+                "temp": 0.35,
+                "tint": -0.12,
+                "saturation": 1.15,
+                "hueShiftDeg": 7.5,
+                "shadowTint": [-0.03, -0.04],
+                "midTint": [0.01, 0.015],
+                "highTint": [0.025, 0.035],
+                "toeLift": 0.05,
+                "shoulderRolloff": 0.06,
+            },
+        },
     ]
 
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -216,6 +241,24 @@ def main() -> int:
 
             src_arg = src_exact_list[0] if len(src_exact_list) == 1 else src_exact_list
             mode = case.get("mode", "balanced")
+            trim_cfg = case.get("trim")
+            py_trim = (
+                ColoristTrim(
+                    exposure=trim_cfg["exposure"],
+                    contrast=trim_cfg["contrast"],
+                    temp=trim_cfg["temp"],
+                    tint=trim_cfg["tint"],
+                    saturation=trim_cfg["saturation"],
+                    hue_shift_deg=trim_cfg["hueShiftDeg"],
+                    shadow_tint=tuple(trim_cfg["shadowTint"]),
+                    mid_tint=tuple(trim_cfg["midTint"]),
+                    high_tint=tuple(trim_cfg["highTint"]),
+                    toe_lift=trim_cfg["toeLift"],
+                    shoulder_rolloff=trim_cfg["shoulderRolloff"],
+                )
+                if trim_cfg
+                else None
+            )
             py_lut = solve_lut(
                 src_rgb=src_arg,
                 ref_rgbs=ref_exact_list,
@@ -227,12 +270,22 @@ def main() -> int:
                 smoothness=case["smoothness"],
                 idt=case["idt"],
                 mode=mode,
+                trim=py_trim,
             )
             py_info = inspect_lut(py_lut.astype(np.float32).astype(np.float64))
             py_luts.append(np.transpose(py_lut, (2, 1, 0, 3)).reshape(-1))
             py_inversions.append(py_info)
 
             out_bin = tmp / f"case_{idx}_ts.bin"
+            xmp_py_path = None
+            xmp_ts_path = None
+            if case["name"] == "colorist trim srgb":
+                xmp_py_path = tmp / "py_profile.xmp"
+                xmp_ts_path = tmp / "ts_profile.xmp"
+                xmp_py_path.write_text(
+                    serialize_xmp_profile(py_lut.astype(np.float32).astype(np.float64), title="Parity Film Look", group="Lab"),
+                    encoding="utf-8",
+                )
             manifest.append(
                 {
                     "name": case["name"],
@@ -245,7 +298,10 @@ def main() -> int:
                     "highlightRolloff": case["highlight_rolloff"],
                     "smoothness": case["smoothness"],
                     "strength": case["strength"],
+                    "trim": trim_cfg,
                     "outPath": str(out_bin),
+                    "xmpPyPath": str(xmp_py_path) if xmp_py_path else None,
+                    "xmpTsPath": str(xmp_ts_path) if xmp_ts_path else None,
                 }
             )
 
@@ -257,7 +313,7 @@ def main() -> int:
         node_script.write_text(
             f"""
 import fs from 'node:fs';
-import {{ fitLut, inspectLut }} from {json.dumps(core_entry.as_uri())};
+import {{ fitLut, inspectLut, parseXmpProfile, serializeXmpProfile }} from {json.dumps(core_entry.as_uri())};
 
 const manifest = JSON.parse(fs.readFileSync({json.dumps(str(manifest_path))}, 'utf8'));
 const loadImg = (spec) => ({{
@@ -281,6 +337,7 @@ for (let w = 0; w < 3; w++) {{
       highlightRolloff: c.highlightRolloff,
       smoothness: c.smoothness,
       strength: c.strength,
+      trim: c.trim ?? undefined,
     }});
   }}
 }}
@@ -305,12 +362,31 @@ for (const c of manifest) {{
       highlightRolloff: c.highlightRolloff,
       smoothness: c.smoothness,
       strength: c.strength,
+      trim: c.trim ?? undefined,
     }});
     times.push(performance.now() - t0);
   }}
   const solveMs = Math.min(...times);
   const stats = inspectLut(lut);
   fs.writeFileSync(c.outPath, Buffer.from(lut.data.buffer, lut.data.byteOffset, lut.data.byteLength));
+  let xmpCheck = null;
+  if (c.xmpPyPath && c.xmpTsPath) {{
+    const pyXml = fs.readFileSync(c.xmpPyPath, 'utf8');
+    const parsedPy = parseXmpProfile(pyXml);
+    const tsXml = serializeXmpProfile(lut, {{ title: 'Parity Film Look', group: 'Lab' }});
+    fs.writeFileSync(c.xmpTsPath, tsXml, 'utf8');
+    const parsedTs = parseXmpProfile(tsXml);
+    let maxXmpDiff = 0;
+    for (let i = 0; i < parsedPy.data.length; i++) {{
+      maxXmpDiff = Math.max(maxXmpDiff, Math.abs(parsedPy.data[i] - parsedTs.data[i]));
+    }}
+    xmpCheck = {{
+      pyTableId: parsedPy.tableId,
+      tsTableId: parsedTs.tableId,
+      maxXmpDiff,
+      tsBytes: tsXml.length,
+    }};
+  }}
   results.push({{
     name: c.name,
     solveMs,
@@ -320,6 +396,7 @@ for (const c of manifest) {{
     maxStep: stats.maxStep,
     clippingFraction: stats.clippingFraction,
     entries: lut.data.length,
+    xmpCheck,
   }});
 }}
 console.log(JSON.stringify(results));
@@ -376,6 +453,18 @@ console.log(JSON.stringify(results));
             if solve_ms >= 150.0:
                 print(f"FAIL: {ts_res['name']} TS solve_ms={solve_ms:.2f} >= 150", file=sys.stderr)
                 all_ok = False
+            if ts_res.get("xmpCheck"):
+                xc = ts_res["xmpCheck"]
+                ts_xmp_lut, ts_xmp_meta = parse_xmp_profile(Path(manifest[idx]["xmpTsPath"]).read_text(encoding="utf-8"))
+                py_xmp_lut, py_xmp_meta = parse_xmp_profile(Path(manifest[idx]["xmpPyPath"]).read_text(encoding="utf-8"))
+                py_ts_xmp_diff = float(np.max(np.abs(ts_xmp_lut - py_xmp_lut)))
+                print(
+                    f"\nXMP Cross-Codec Parity: pyTableId={py_xmp_meta['table_id']} tsTableId={ts_xmp_meta['table_id']} "
+                    f"| max32Diff={py_ts_xmp_diff:.2e} | tsXmpSize={xc['tsBytes'] / 1024:.1f} KB"
+                )
+                if py_ts_xmp_diff > 1.0 / 65535.0 + 1e-7 or xc["maxXmpDiff"] > 1.0 / 65535.0 + 1e-7:
+                    print(f"FAIL: XMP cross-codec diff too large: {py_ts_xmp_diff}", file=sys.stderr)
+                    all_ok = False
 
         return 0 if all_ok else 1
 

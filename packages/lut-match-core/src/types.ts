@@ -29,6 +29,20 @@ export interface Lut3D {
   diagnostics?: LutSolveDiagnostics;
 }
 
+export interface ColoristTrim {
+  exposure?: number;
+  contrast?: number;
+  temp?: number;
+  tint?: number;
+  saturation?: number;
+  hueShiftDeg?: number;
+  shadowTint?: [number, number];
+  midTint?: [number, number];
+  highTint?: [number, number];
+  toeLift?: number;
+  shoulderRolloff?: number;
+}
+
 export interface FitLutOptions {
   references: ImageDataLike[];
   source: ImageDataLike | ImageDataLike[];
@@ -41,6 +55,23 @@ export interface FitLutOptions {
   mode?: TransferMode;
   idt?: IdtName;
   title?: string;
+  trim?: ColoristTrim;
+}
+
+export interface XmpProfileOptions {
+  title?: string;
+  shortName?: string;
+  group?: string;
+  description?: string;
+}
+
+export interface ParsedXmpProfile {
+  title: string;
+  group: string;
+  tableId: string;
+  divisions: number;
+  /** (divisions^3 * 3) Float32Array in R-fastest / B-slowest lattice order. */
+  data: Float32Array;
 }
 
 export interface LutInspection {

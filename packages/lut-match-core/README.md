@@ -1,6 +1,6 @@
 # lut-match-core
 
-Zero-dependency TypeScript/JavaScript solver for fitting smooth, zero-inversion Adobe `.cube` 3D LUTs (`17³` / `33³` / `65³`) and Level-8 HaldCLUT PNGs from one or more reference stills.
+Zero-dependency TypeScript/JavaScript solver for fitting smooth, zero-inversion Adobe `.cube` 3D LUTs (`17³` / `33³` / `65³`), Adobe Lightroom/ACR `.xmp` Creative Profiles (`32³` DNG `RGBTable`), and Level-8 HaldCLUT PNGs from film stills — with post-fit 3-way `ColoristTrim`.
 
 - **Browser Studio:** https://lumonopolis.github.io/lut-match/
 - **Repository & Benchmarks:** https://github.com/Lumonopolis/lut-match
@@ -8,9 +8,15 @@ Zero-dependency TypeScript/JavaScript solver for fitting smooth, zero-inversion 
 ## Usage
 
 ```ts
-import { fitLut, generateHaldClut, serializeCube } from 'lut-match-core';
+import {
+  applyColoristTrim,
+  fitLut,
+  generateHaldClut,
+  serializeCube,
+  serializeXmpProfile,
+} from 'lut-match-core';
 
-const lut = fitLut({
+const baseLut = fitLut({
   source,            // ImageDataLike | ImageDataLike[]
   references: [refStill],
   size: 33,
@@ -19,8 +25,16 @@ const lut = fitLut({
   idt: 'srgb',       // 'srgb' | 'rec709' | 'apple-log' | 'slog3' | 'vlog' | 'clog3'
 });
 
-const cubeText = serializeCube(lut);
-const haldRgba = generateHaldClut(lut); // 512x512 Level-8 HaldCLUT RGBA
+const trimmed = applyColoristTrim(baseLut, {
+  contrast: 0.15,
+  temp: 0.12,
+  shadowTint: [-0.015, -0.02],
+  highTint: [0.015, 0.02],
+});
+
+const cubeText = serializeCube(trimmed);
+const xmpText = serializeXmpProfile(trimmed, { title: 'Cinema Look', group: 'lut-match' });
+const haldRgba = generateHaldClut(trimmed); // 512x512 Level-8 HaldCLUT RGBA
 ```
 
-Fits a `33³` LUT in ~25 ms with `0.00%` monotonicity inversions in sRGB/Rec.709 working space and `< 6e-8` parity with the Python `lut-match` package.
+Fits a `33³` LUT in ~27 ms (`< 2 ms` for live `applyColoristTrim`) with `0.00%` monotonicity inversions in sRGB/Rec.709 working space and `< 6e-8` parity with the Python `lut-match` package.

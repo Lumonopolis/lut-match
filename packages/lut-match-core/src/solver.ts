@@ -1,16 +1,14 @@
 import {
   clamp,
   clamp01,
-  clog3ToLinear,
-  appleLogToLinear,
+  idtChannelRaw,
   linearToSrgb,
-  rec709ToLinear,
-  slog3ToLinear,
+  rec709ToWorkingSrgb,
   srgbToLinear,
-  vlogToLinear,
 } from './color.js';
 import { evaluateLutPoint, lutIndex } from './io.js';
 import type {
+  ColoristTrim,
   FitLutOptions,
   IdtName,
   ImageDataLike,
@@ -120,12 +118,18 @@ let scratchSrcL = new Float64Array(MAX_SAMPLES_PER_IMAGE);
 let scratchSrcA = new Float64Array(MAX_SAMPLES_PER_IMAGE);
 let scratchSrcB = new Float64Array(MAX_SAMPLES_PER_IMAGE);
 let scratchSrcW = new Float64Array(MAX_SAMPLES_PER_IMAGE);
+let scratchSrcMin = new Float64Array(MAX_SAMPLES_PER_IMAGE);
+let scratchSrcMax = new Float64Array(MAX_SAMPLES_PER_IMAGE);
 let scratchRefL = new Float64Array(MAX_SAMPLES_PER_IMAGE);
 let scratchRefA = new Float64Array(MAX_SAMPLES_PER_IMAGE);
 let scratchRefB = new Float64Array(MAX_SAMPLES_PER_IMAGE);
 let scratchRefW = new Float64Array(MAX_SAMPLES_PER_IMAGE);
+let scratchRefMin = new Float64Array(MAX_SAMPLES_PER_IMAGE);
+let scratchRefMax = new Float64Array(MAX_SAMPLES_PER_IMAGE);
 let scratchSrcNeu = new Float64Array(MAX_SAMPLES_PER_IMAGE);
 let scratchRefNeu = new Float64Array(MAX_SAMPLES_PER_IMAGE);
+let scratchSrcStrictNeu = new Float64Array(MAX_SAMPLES_PER_IMAGE);
+let scratchRefStrictNeu = new Float64Array(MAX_SAMPLES_PER_IMAGE);
 let scratchSrcBandW = new Float64Array(MAX_SAMPLES_PER_IMAGE);
 let scratchRefBandW = new Float64Array(MAX_SAMPLES_PER_IMAGE);
 let scratchSrcMklA = new Float64Array(MAX_SAMPLES_PER_IMAGE);
@@ -162,7 +166,10 @@ function ensureSrcScratch(n: number): void {
     scratchSrcA = new Float64Array(n);
     scratchSrcB = new Float64Array(n);
     scratchSrcW = new Float64Array(n);
+    scratchSrcMin = new Float64Array(n);
+    scratchSrcMax = new Float64Array(n);
     scratchSrcNeu = new Float64Array(n);
+    scratchSrcStrictNeu = new Float64Array(n);
     scratchSrcBandW = new Float64Array(n);
     scratchSrcMklA = new Float64Array(n);
     scratchSrcMklB = new Float64Array(n);
@@ -175,7 +182,10 @@ function ensureRefScratch(n: number): void {
     scratchRefA = new Float64Array(n);
     scratchRefB = new Float64Array(n);
     scratchRefW = new Float64Array(n);
+    scratchRefMin = new Float64Array(n);
+    scratchRefMax = new Float64Array(n);
     scratchRefNeu = new Float64Array(n);
+    scratchRefStrictNeu = new Float64Array(n);
     scratchRefBandW = new Float64Array(n);
   }
 }
@@ -195,6 +205,8 @@ interface OklabSample {
   a: Float64Array;
   b: Float64Array;
   weights: Float64Array;
+  minRgb: Float64Array;
+  maxRgb: Float64Array;
 }
 
 interface PchipSpline {
@@ -215,7 +227,7 @@ interface BandTransform {
 }
 
 function validateImage(img: ImageDataLike, label: string): void {
-  if (img.width <= 0 || img.height <= 0) {
+  if (!Number.isInteger(img.width) || !Number.isInteger(img.height) || img.width <= 0 || img.height <= 0) {
     throw new Error(`${label} has invalid dimensions ${img.width}x${img.height}`);
   }
   const required = img.width * img.height * 4;
@@ -223,6 +235,37 @@ function validateImage(img: ImageDataLike, label: string): void {
     throw new Error(
       `${label} buffer too short: expected >= ${required}, got ${img.data.length}`
     );
+  }
+}
+
+function assertFiniteNumber(val: number, label: string): void {
+  if (!Number.isFinite(val)) {
+    throw new Error(`${label} must be finite, got ${String(val)}`);
+  }
+}
+
+function validateTrim(trim?: ColoristTrim): void {
+  if (!trim) return;
+  if (trim.exposure !== undefined) assertFiniteNumber(trim.exposure, 'trim.exposure');
+  if (trim.contrast !== undefined) assertFiniteNumber(trim.contrast, 'trim.contrast');
+  if (trim.temp !== undefined) assertFiniteNumber(trim.temp, 'trim.temp');
+  if (trim.tint !== undefined) assertFiniteNumber(trim.tint, 'trim.tint');
+  if (trim.saturation !== undefined) assertFiniteNumber(trim.saturation, 'trim.saturation');
+  if (trim.hueShiftDeg !== undefined) assertFiniteNumber(trim.hueShiftDeg, 'trim.hueShiftDeg');
+  if (trim.toeLift !== undefined) assertFiniteNumber(trim.toeLift, 'trim.toeLift');
+  if (trim.shoulderRolloff !== undefined) {
+    assertFiniteNumber(trim.shoulderRolloff, 'trim.shoulderRolloff');
+  }
+  for (const [name, pair] of [
+    ['trim.shadowTint', trim.shadowTint],
+    ['trim.midTint', trim.midTint],
+    ['trim.highTint', trim.highTint],
+  ] as const) {
+    if (pair !== undefined) {
+      if (!Number.isFinite(pair[0]) || !Number.isFinite(pair[1])) {
+        throw new Error(`${name} must be a pair of finite numbers`);
+      }
+    }
   }
 }
 
@@ -267,7 +310,6 @@ function computeDensityWeightsInto(
   return weights;
 }
 
-const IDENTITY_3X3 = [1, 0, 0, 0, 1, 0, 0, 0, 1] as const;
 const REC2020_TO_709 = [
   1.6604910021084343, -0.5876411387885495, -0.07284986331988486,
   -0.1245504745215906, 1.13289989712596, -0.00834942260436947,
@@ -289,55 +331,18 @@ const CGAMUT_TO_709 = [
   -0.02368502097034144, -0.4201270110302702, 1.4438120320006116,
 ] as const;
 
-function rec709ToWorkingSrgb(v: number): number {
-  const lin = v < 0.0812428582986315
-    ? v / 4.5
-    : Math.pow((Math.max(v, 0.0812428582986315) + 0.09929682680944) / 1.09929682680944, 1.0 / 0.45);
-  return clamp01(linearToSrgb(clamp01(lin)));
-}
-
-function rawIdtChannel(v: number, idt: IdtName | 'srgb-ref'): number {
-  if (idt === 'srgb' || idt === 'srgb-ref') return srgbToLinear(clamp01(v));
-  if (idt === 'rec709') {
-    return srgbToLinear(rec709ToWorkingSrgb(v));
-  }
-  if (idt === 'apple-log') {
-    const r0 = -0.05641088;
-    const pt = 47.28711236 * (0.01 - r0) * (0.01 - r0);
-    if (v >= pt) return Math.pow(2.0, (v - 0.69336945) / 0.08550479) - 0.00964052;
-    return v > 0.0 ? Math.sqrt(Math.max(v, 0.0) / 47.28711236) + r0 : r0;
-  }
-  if (idt === 'slog3') {
-    const t = v * 1023.0;
-    const cut = 171.2102946929;
-    return t >= cut
-      ? Math.pow(10.0, (t - 420.0) / 261.5) * 0.19 - 0.01
-      : ((t - 95.0) * 0.01125) / (cut - 95.0);
-  }
-  if (idt === 'vlog') {
-    return v >= 0.181 ? Math.pow(10.0, (v - 0.598206) / 0.241514) - 0.00873 : (v - 0.125) / 5.6;
-  }
-  // clog3
-  if (v >= 0.15277891) return (Math.pow(10.0, (v - 0.12240537) / 0.36726845) - 1.0) / 14.98325;
-  if (v <= 0.09746547) return -(Math.pow(10.0, (0.12783901 - v) / 0.36726845) - 1.0) / 14.98325;
-  return (v - 0.12512219) / 1.9754798;
-}
-
 const BYTE_IDT_TABLES = new Map<string, Float64Array>();
 function getByteIdtTable(idt: IdtName | 'srgb-ref'): Float64Array {
   let tbl = BYTE_IDT_TABLES.get(idt);
   if (!tbl) {
     tbl = new Float64Array(256);
     for (let i = 0; i < 256; i++) {
-      tbl[i] = rawIdtChannel(i / 255, idt);
+      tbl[i] = idtChannelRaw(i / 255, idt);
     }
     BYTE_IDT_TABLES.set(idt, tbl);
   }
   return tbl;
 }
-
-// Keep unused reference silenced cleanly if needed — use direct helpers
-void rec709ToLinear; void appleLogToLinear; void slog3ToLinear; void vlogToLinear; void clog3ToLinear;
 
 function sampleSingleImageInto(
   img: ImageDataLike,
@@ -348,6 +353,8 @@ function sampleSingleImageInto(
   a: Float64Array,
   b: Float64Array,
   weights: Float64Array,
+  minRgb: Float64Array,
+  maxRgb: Float64Array,
   offset = 0
 ): number {
   const n = img.width * img.height;
@@ -359,12 +366,19 @@ function sampleSingleImageInto(
   const step = useLinspace ? (n - 1) / (maxSamples - 1) : 1;
 
   if (idt === 'srgb' || idt === 'srgb-ref' || idt === 'rec709') {
+    const isRec709 = idt === 'rec709';
     for (let i = 0; i < count; i++) {
       const p = useLinspace ? (i === count - 1 ? n - 1 : Math.floor(i * step)) : i;
       const idx = p * 4;
-      const lr = isFloat ? rawIdtChannel(data[idx]!, idt) : byteTbl[data[idx]!]!;
-      const lg = isFloat ? rawIdtChannel(data[idx + 1]!, idt) : byteTbl[data[idx + 1]!]!;
-      const lb = isFloat ? rawIdtChannel(data[idx + 2]!, idt) : byteTbl[data[idx + 2]!]!;
+      const rawR = isFloat ? clamp01(data[idx]!) : data[idx]! / 255;
+      const rawG = isFloat ? clamp01(data[idx + 1]!) : data[idx + 1]! / 255;
+      const rawB = isFloat ? clamp01(data[idx + 2]!) : data[idx + 2]! / 255;
+      const lr = isFloat ? idtChannelRaw(rawR, idt) : byteTbl[data[idx]!]!;
+      const lg = isFloat ? idtChannelRaw(rawG, idt) : byteTbl[data[idx + 1]!]!;
+      const lb = isFloat ? idtChannelRaw(rawB, idt) : byteTbl[data[idx + 2]!]!;
+
+      const rMin = rawR < rawG ? (rawR < rawB ? rawR : rawB) : (rawG < rawB ? rawG : rawB);
+      const rMax = rawR > rawG ? (rawR > rawB ? rawR : rawB) : (rawG > rawB ? rawG : rawB);
 
       const l_ = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb);
       const m_ = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb);
@@ -373,6 +387,8 @@ function sampleSingleImageInto(
       L[dst] = 0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_;
       a[dst] = 1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_;
       b[dst] = 0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_;
+      minRgb[dst] = isRec709 ? rec709ToWorkingSrgb(rMin) : clamp01(rMin);
+      maxRgb[dst] = isRec709 ? rec709ToWorkingSrgb(rMax) : clamp01(rMax);
     }
   } else {
     const mat =
@@ -390,9 +406,9 @@ function sampleSingleImageInto(
     for (let i = 0; i < count; i++) {
       const p = useLinspace ? (i === count - 1 ? n - 1 : Math.floor(i * step)) : i;
       const idx = p * 4;
-      const rLog = isFloat ? rawIdtChannel(data[idx]!, idt) : byteTbl[data[idx]!]!;
-      const gLog = isFloat ? rawIdtChannel(data[idx + 1]!, idt) : byteTbl[data[idx + 1]!]!;
-      const bLog = isFloat ? rawIdtChannel(data[idx + 2]!, idt) : byteTbl[data[idx + 2]!]!;
+      const rLog = isFloat ? idtChannelRaw(data[idx]!, idt) : byteTbl[data[idx]!]!;
+      const gLog = isFloat ? idtChannelRaw(data[idx + 1]!, idt) : byteTbl[data[idx + 1]!]!;
+      const bLog = isFloat ? idtChannelRaw(data[idx + 2]!, idt) : byteTbl[data[idx + 2]!]!;
 
       const r7 = m0 * rLog + m1 * gLog + m2 * bLog;
       const g7 = m3 * rLog + m4 * gLog + m5 * bLog;
@@ -404,6 +420,9 @@ function sampleSingleImageInto(
       const lg = clamp01((gx * (1.0 + 0.12 * gx)) / (gx * (0.85 + 0.12 * gx) + 0.95));
       const lb = clamp01((bx * (1.0 + 0.12 * bx)) / (bx * (0.85 + 0.12 * bx) + 0.95));
 
+      const lMin = lr < lg ? (lr < lb ? lr : lb) : (lg < lb ? lg : lb);
+      const lMax = lr > lg ? (lr > lb ? lr : lb) : (lg > lb ? lg : lb);
+
       const l_ = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb);
       const m_ = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb);
       const s_ = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb);
@@ -411,6 +430,8 @@ function sampleSingleImageInto(
       L[dst] = 0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_;
       a[dst] = 1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_;
       b[dst] = 0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_;
+      minRgb[dst] = clamp01(linearToSrgb(lMin));
+      maxRgb[dst] = clamp01(linearToSrgb(lMax));
     }
   }
 
@@ -440,6 +461,8 @@ function sampleSources(sources: ImageDataLike[], idt: IdtName, maxSamples: numbe
       scratchSrcA,
       scratchSrcB,
       scratchSrcW,
+      scratchSrcMin,
+      scratchSrcMax,
       totalCount
     );
   }
@@ -449,6 +472,8 @@ function sampleSources(sources: ImageDataLike[], idt: IdtName, maxSamples: numbe
     a: scratchSrcA,
     b: scratchSrcB,
     weights: scratchSrcW,
+    minRgb: scratchSrcMin,
+    maxRgb: scratchSrcMax,
   };
 }
 
@@ -467,6 +492,8 @@ function sampleReferences(refs: ImageDataLike[], maxSamples: number): OklabSampl
       scratchRefA,
       scratchRefB,
       scratchRefW,
+      scratchRefMin,
+      scratchRefMax,
       totalCount
     );
   }
@@ -476,6 +503,8 @@ function sampleReferences(refs: ImageDataLike[], maxSamples: number): OklabSampl
     a: scratchRefA,
     b: scratchRefB,
     weights: scratchRefW,
+    minRgb: scratchRefMin,
+    maxRgb: scratchRefMax,
   };
 }
 
@@ -810,10 +839,178 @@ function fitLuminanceCurve(
 interface HuberResult {
   muA: number;
   muB: number;
+  strictMuA: number;
+  strictMuB: number;
+  strictCoverage: number;
   c00: number;
   c01: number;
   c11: number;
   neutralCoverage: number;
+}
+
+function computeUnweightedQuantile(values: Float64Array, n: number, p: number): number {
+  if (n <= 0) return 0;
+  if (n === 1) return values[0]!;
+  ensureSampleScratch(n);
+  const v = scratchSortV;
+  v.set(values.subarray(0, n));
+  const dummy = scratchSortW;
+  sortPairs(v, dummy, n);
+  const pos = p * (n - 1);
+  const lo = Math.floor(pos);
+  const hi = Math.min(n - 1, lo + 1);
+  const frac = pos - lo;
+  return v[lo]! + frac * (v[hi]! - v[lo]!);
+}
+
+function strictNeutralGlobal(
+  a: Float64Array,
+  b: Float64Array,
+  weights: Float64Array,
+  strictDecay: Float64Array,
+  n: number
+): { muA: number; muB: number; cov: number } {
+  let wSum = 0;
+  let wnSum = 0;
+  let sumA = 0;
+  let sumB = 0;
+  for (let i = 0; i < n; i++) {
+    const w = weights[i]!;
+    wSum += w;
+    const wn = w * strictDecay[i]!;
+    wnSum += wn;
+    sumA += wn * a[i]!;
+    sumB += wn * b[i]!;
+  }
+  if (wSum <= 1e-12 || wnSum <= 1e-12) {
+    return { muA: 0, muB: 0, cov: 0 };
+  }
+  return { muA: sumA / wnSum, muB: sumB / wnSum, cov: wnSum / wSum };
+}
+
+function hueSectorSatRatio(
+  srcA: Float64Array,
+  srcB: Float64Array,
+  srcW: Float64Array,
+  srcN: number,
+  refA: Float64Array,
+  refB: Float64Array,
+  refW: Float64Array,
+  refN: number
+): { satRatio: number; satConf: number } {
+  const nSec = 18;
+  const scaleSec = nSec / (2.0 * Math.PI);
+
+  const sectorRms = (
+    aArr: Float64Array,
+    bArr: Float64Array,
+    wArr: Float64Array,
+    count: number
+  ): { rms: Float64Array; mass: Float64Array } => {
+    const wBin = new Float64Array(nSec);
+    const c2Bin = new Float64Array(nSec);
+    let tot = 0;
+    for (let i = 0; i < count; i++) {
+      const w = wArr[i]!;
+      if (w <= 1e-12) continue;
+      const av = aArr[i]!;
+      const bv = bArr[i]!;
+      const c2 = av * av + bv * bv;
+      if (c2 <= 0.015 * 0.015) continue;
+      const th = Math.atan2(bv, av);
+      const sec = clampInt(Math.floor((th + Math.PI) * scaleSec), 0, nSec - 1);
+      wBin[sec]! += w;
+      c2Bin[sec]! += w * c2;
+      tot += w;
+    }
+    const rms = new Float64Array(nSec);
+    const mass = new Float64Array(nSec);
+    const invTot = 1.0 / Math.max(tot, 1e-12);
+    for (let s = 0; s < nSec; s++) {
+      const wb = wBin[s]!;
+      mass[s] = wb * invTot;
+      rms[s] = wb > 1e-12 ? Math.sqrt(c2Bin[s]! / wb) : 0.0;
+    }
+    return { rms, mass };
+  };
+
+  const sStats = sectorRms(srcA, srcB, srcW, srcN);
+  const rStats = sectorRms(refA, refB, refW, refN);
+
+  let nSh = 0;
+  let wSum = 0;
+  let logSum = 0;
+  for (let s = 0; s < nSec; s++) {
+    const ms = sStats.mass[s]!;
+    const mr = rStats.mass[s]!;
+    const vs = sStats.rms[s]!;
+    const vr = rStats.rms[s]!;
+    if (ms > 0.012 && mr > 0.012 && vs > 0.015 && vr > 0.015) {
+      nSh++;
+      const w = ms < mr ? ms : mr;
+      wSum += w;
+      logSum += w * Math.log((vr + 0.015) / (vs + 0.015));
+    }
+  }
+  if (nSh >= 5) {
+    const logS = logSum / Math.max(wSum, 1e-12);
+    const conf = clamp01((nSh - 3.0) / 8.0);
+    return { satRatio: clamp(Math.exp(logS), 0.40, 1.38), satConf: conf };
+  }
+  return { satRatio: 1.0, satConf: 0.0 };
+}
+
+function fitSrgbEndpointCurve(
+  srcMin: Float64Array,
+  srcMax: Float64Array,
+  srcN: number,
+  refMin: Float64Array,
+  refMax: Float64Array,
+  refN: number,
+  epGain: number,
+  neuGate: number
+): PchipSpline | null {
+  if (epGain <= 1e-9) return null;
+  const grid = new Float64Array(65);
+  const out = new Float64Array(65);
+  for (let i = 0; i < 65; i++) grid[i] = i / 64.0;
+
+  const bS = computeUnweightedQuantile(srcMin, srcN, 0.003);
+  const wS = computeUnweightedQuantile(srcMax, srcN, 0.997);
+  const bR = computeUnweightedQuantile(refMin, refN, 0.003);
+  const wR = computeUnweightedQuantile(refMax, refN, 0.997);
+
+  if (Math.abs(bR - bS) < 0.02 && Math.abs(wR - wS) < 0.02) {
+    return null;
+  }
+
+  if (bS > 0.22 && wS < 0.80 && wS - bS > 0.12) {
+    const span = Math.max(wS - bS, 0.20);
+    const bOut = clamp(bR, 0.0, 0.12);
+    const wOut = clamp(wR, 0.84, 1.0);
+    let prev = 0;
+    for (let i = 0; i < 65; i++) {
+      const u = clamp01((grid[i]! - bS) / span);
+      const y = clamp01(bOut + (wOut - bOut) * u);
+      prev = i === 0 ? y : Math.max(prev, y);
+      out[i] = prev;
+    }
+    return buildPchip(grid, out);
+  }
+
+  const bValid = clamp01((0.18 - Math.max(bS, bR)) / 0.06) * neuGate;
+  const wValid = clamp01((Math.min(wS, wR) - 0.78) / 0.08) * neuGate;
+  const db = clamp(epGain * bValid * (bR - bS), -0.045, 0.075);
+  const dw = clamp(epGain * wValid * (wR - wS), -0.075, 0.045);
+
+  let prev = 0;
+  for (let i = 0; i < 65; i++) {
+    const g = grid[i]!;
+    const y = clamp01(g + db * Math.pow(1.0 - g, 2.5) + dw * Math.pow(g, 2.5));
+    prev = i === 0 ? y : Math.max(prev, y);
+    out[i] = prev;
+  }
+  return buildPchip(grid, out);
 }
 
 function huberMeanCovBand(
@@ -822,6 +1019,7 @@ function huberMeanCovBand(
   b: Float64Array,
   baseWeights: Float64Array,
   neuDecay: Float64Array,
+  strictNeuDecay: Float64Array,
   bandWeightsScratch: Float64Array,
   ck: number,
   inv2Sigma2: number,
@@ -831,6 +1029,9 @@ function huberMeanCovBand(
   let wNeuSum = 0;
   let neuA = 0;
   let neuB = 0;
+  let wStrictSum = 0;
+  let strictA = 0;
+  let strictB = 0;
   let sumA = 0;
   let sumB = 0;
 
@@ -848,15 +1049,33 @@ function huberMeanCovBand(
     wNeuSum += wn;
     neuA += wn * av;
     neuB += wn * bv;
+
+    const ws = w * strictNeuDecay[i]!;
+    wStrictSum += ws;
+    strictA += ws * av;
+    strictB += ws * bv;
   }
 
   if (wSum <= 1e-12) {
-    return { muA: 0, muB: 0, c00: 1e-3, c01: 0, c11: 1e-3, neutralCoverage: 0 };
+    return {
+      muA: 0,
+      muB: 0,
+      strictMuA: 0,
+      strictMuB: 0,
+      strictCoverage: 0,
+      c00: 1e-3,
+      c01: 0,
+      c11: 1e-3,
+      neutralCoverage: 0,
+    };
   }
 
   const neutralCoverage = wNeuSum / wSum;
   const muA = wNeuSum > 1e-12 ? neuA / wNeuSum : sumA / wSum;
   const muB = wNeuSum > 1e-12 ? neuB / wNeuSum : sumB / wSum;
+  const strictCoverage = wStrictSum / wSum;
+  const strictMuA = wStrictSum > 1e-12 ? strictA / wStrictSum : 0.0;
+  const strictMuB = wStrictSum > 1e-12 ? strictB / wStrictSum : 0.0;
 
   let muCovA = sumA / wSum;
   let muCovB = sumB / wSum;
@@ -899,13 +1118,26 @@ function huberMeanCovBand(
   }
 
   if (rwSum <= 1e-12) {
-    return { muA, muB, c00: 1e-3, c01: 0, c11: 1e-3, neutralCoverage };
+    return {
+      muA,
+      muB,
+      strictMuA,
+      strictMuB,
+      strictCoverage,
+      c00: 1e-3,
+      c01: 0,
+      c11: 1e-3,
+      neutralCoverage,
+    };
   }
 
   const invRw = 1.0 / rwSum;
   return {
     muA,
     muB,
+    strictMuA,
+    strictMuB,
+    strictCoverage,
     c00: c00 * invRw,
     c01: c01 * invRw,
     c11: c11 * invRw,
@@ -1691,7 +1923,10 @@ function fitHueHarmonicResidual(
   refB: Float64Array,
   refW: Float64Array,
   refCount: number,
-  cfg: ModeConfig,
+  hueAlpha: number,
+  satAlpha: number,
+  maxHueRad: number,
+  maxLogSat: number,
   coefHue: Float64Array,
   coefSat: Float64Array
 ): void {
@@ -1734,8 +1969,8 @@ function fitHueHarmonicResidual(
   const rhs = new Float64Array(12);
   for (let m = 0; m < HUE_ANCHOR_COUNT; m++) {
     const wNorm = wm[m]! * invWm;
-    const yHue = clamp(deltaR[m]! - deltaS[m]!, -cfg.maxHueRad, cfg.maxHueRad);
-    const ySat = clamp(Math.log((cR[m]! + 0.025) / (cS[m]! + 0.025)), -cfg.maxLogSat, cfg.maxLogSat);
+    const yHue = clamp(deltaR[m]! - deltaS[m]!, -maxHueRad, maxHueRad);
+    const ySat = clamp(Math.log((cR[m]! + 0.025) / (cS[m]! + 0.025)), -maxLogSat, maxLogSat);
     const bOff = m * 6;
     for (let i = 0; i < 6; i++) {
       const wbi = wNorm * HUE_BASIS[bOff + i]!;
@@ -1751,8 +1986,8 @@ function fitHueHarmonicResidual(
   }
 
   const sol = solveLinearSystem(lhs, rhs, 6, 2);
-  const scaleH = cfg.hueAlpha * hueConf;
-  const scaleS = cfg.satAlpha * hueConf;
+  const scaleH = hueAlpha * hueConf;
+  const scaleS = satAlpha * hueConf;
   for (let i = 0; i < 6; i++) {
     coefHue[i] = sol[i * 2]! * scaleH;
     coefSat[i] = sol[i * 2 + 1]! * scaleS;
@@ -1762,6 +1997,7 @@ function fitHueHarmonicResidual(
 function evaluateLattice(
   workData: Float64Array,
   size: number,
+  srgbEpSpline: PchipSpline | null,
   lSpline: PchipSpline,
   trFlat: Float64Array,
   skinProtect: number,
@@ -1775,10 +2011,16 @@ function evaluateLattice(
   maxLogSat: number
 ): void {
   const scale = 1.0 / (size - 1);
-  const tickLin = new Float64Array(size);
+  const tickOrigLin = new Float64Array(size);
+  const tickTonedLin = new Float64Array(size);
   for (let i = 0; i < size; i++) {
-    tickLin[i] = srgbToLinear(i * scale);
+    const s = i * scale;
+    tickOrigLin[i] = srgbToLinear(s);
+    tickTonedLin[i] = srgbEpSpline
+      ? srgbToLinear(clamp01(evalPchip(srgbEpSpline, s)))
+      : tickOrigLin[i]!;
   }
+  const hasEp = srgbEpSpline !== null;
 
   const abSafe: [number, number] = [0, 0];
   const c2 = BAND_CENTERS[2];
@@ -1805,20 +2047,38 @@ function evaluateLattice(
   const gateSq = 0.03 * 0.03;
 
   for (let b = 0; b < size; b++) {
-    const lb = tickLin[b]!;
+    const lbO = tickOrigLin[b]!;
+    const lbT = tickTonedLin[b]!;
     for (let g = 0; g < size; g++) {
-      const lg = tickLin[g]!;
+      const lgO = tickOrigLin[g]!;
+      const lgT = tickTonedLin[g]!;
       for (let r = 0; r < size; r++) {
-        const lr = tickLin[r]!;
+        const lrO = tickOrigLin[r]!;
         const idx = lutIndex(r, g, b, size);
-        const l_ = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb);
-        const m_ = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb);
-        const s_ = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb);
+        const lO_ = Math.cbrt(0.4122214708 * lrO + 0.5363325363 * lgO + 0.0514459929 * lbO);
+        const mO_ = Math.cbrt(0.2119034982 * lrO + 0.6806995451 * lgO + 0.1073969566 * lbO);
+        const sO_ = Math.cbrt(0.0883024619 * lrO + 0.2817188376 * lgO + 0.6299787005 * lbO);
 
-        const L0 = 0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_;
-        const a0 = 1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_;
-        const b0 = 0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_;
-        let L1 = oneMinusLuma * L0 + lumaAlpha * clamp01(evalPchip(lSpline, L0));
+        const LOrig = 0.2104542553 * lO_ + 0.7936177850 * mO_ - 0.0040720468 * sO_;
+        const aOrig = 1.9779984951 * lO_ - 2.4285922050 * mO_ + 0.4505937099 * sO_;
+        const bOrig = 0.0259040371 * lO_ + 0.7827717662 * mO_ - 0.8086757660 * sO_;
+
+        let LIn = LOrig;
+        let aIn = aOrig;
+        let bIn = bOrig;
+        if (hasEp) {
+          const lrT = tickTonedLin[r]!;
+          const lT_ = Math.cbrt(0.4122214708 * lrT + 0.5363325363 * lgT + 0.0514459929 * lbT);
+          const mT_ = Math.cbrt(0.2119034982 * lrT + 0.6806995451 * lgT + 0.1073969566 * lbT);
+          const sT_ = Math.cbrt(0.0883024619 * lrT + 0.2817188376 * lgT + 0.6299787005 * lbT);
+          LIn = 0.2104542553 * lT_ + 0.7936177850 * mT_ - 0.0040720468 * sT_;
+          aIn = 1.9779984951 * lT_ - 2.4285922050 * mT_ + 0.4505937099 * sT_;
+          bIn = 0.0259040371 * lT_ + 0.7827717662 * mT_ - 0.8086757660 * sT_;
+        }
+
+        let L1 = lumaAlpha > 0.0
+          ? oneMinusLuma * LIn + lumaAlpha * clamp01(evalPchip(lSpline, LOrig))
+          : LIn;
         if (shadowLift !== 0.0) {
           const om = 1.0 - L1;
           L1 = clamp01(L1 + shadowLift * 0.14 * om * om * om);
@@ -1827,7 +2087,7 @@ function evaluateLattice(
           L1 = clamp01(L1 - highlightRolloff * 0.14 * L1 * L1 * L1);
         }
 
-        const d2 = L0 - c2;
+        const d2 = LIn - c2;
         const w2 = Math.exp(-d2 * d2 * inv2Sigma2);
         const rExp = Math.exp(d2 * BAND_EXP_STEP2);
         const invR = 1.0 / rExp;
@@ -1837,11 +2097,11 @@ function evaluateLattice(
         const w4 = w2 * rExp * rExp * BAND_Q2;
         const invW = 1.0 / Math.max(w0 + w1 + w2 + w3 + w4, 1e-12);
 
-        const da0 = a0 - t0_sa, db0 = b0 - t0_sb;
-        const da1 = a0 - t1_sa, db1 = b0 - t1_sb;
-        const da2 = a0 - t2_sa, db2 = b0 - t2_sb;
-        const da3 = a0 - t3_sa, db3 = b0 - t3_sb;
-        const da4 = a0 - t4_sa, db4 = b0 - t4_sb;
+        const da0 = aIn - t0_sa, db0 = bIn - t0_sb;
+        const da1 = aIn - t1_sa, db1 = bIn - t1_sb;
+        const da2 = aIn - t2_sa, db2 = bIn - t2_sb;
+        const da3 = aIn - t3_sa, db3 = bIn - t3_sb;
+        const da4 = aIn - t4_sa, db4 = bIn - t4_sb;
 
         let aOut = invW * (
           w0 * (t0_ra + t0_00 * da0 + t0_01 * db0) +
@@ -1889,8 +2149,8 @@ function evaluateLattice(
 
         let as = aOut;
         let bs = bOut;
-        if (skinProtect > 0.0 && L0 > 0.15 && L0 < 0.95 && (a0 * a0 + b0 * b0) < 0.046225) {
-          applySkinGuard(L0, a0, b0, aOut, bOut, skinProtect, abSafe);
+        if (skinProtect > 0.0 && LOrig > 0.15 && LOrig < 0.95 && (aOrig * aOrig + bOrig * bOrig) < 0.046225) {
+          applySkinGuard(LOrig, aOrig, bOrig, aOut, bOut, skinProtect, abSafe);
           as = abSafe[0];
           bs = abSafe[1];
         }
@@ -1923,14 +2183,14 @@ function readWorkingSrgbPixel(
   const data = img.data;
   const isFloat = data instanceof Float32Array;
   const p = (y * img.width + x) * 4;
-  const r = isFloat ? data[p]! : data[p]! / 255;
-  const g = isFloat ? data[p + 1]! : data[p + 1]! / 255;
-  const b = isFloat ? data[p + 2]! : data[p + 2]! / 255;
+  const r = isFloat ? clamp01(data[p]!) : data[p]! / 255;
+  const g = isFloat ? clamp01(data[p + 1]!) : data[p + 1]! / 255;
+  const b = isFloat ? clamp01(data[p + 2]!) : data[p + 2]! / 255;
 
   if (idt === 'srgb' || idt === 'srgb-ref') {
-    outRgb[0] = clamp01(r);
-    outRgb[1] = clamp01(g);
-    outRgb[2] = clamp01(b);
+    outRgb[0] = r;
+    outRgb[1] = g;
+    outRgb[2] = b;
     return;
   }
   if (idt === 'rec709') {
@@ -1939,9 +2199,9 @@ function readWorkingSrgbPixel(
     outRgb[2] = rec709ToWorkingSrgb(b);
     return;
   }
-  const rLog = rawIdtChannel(r, idt);
-  const gLog = rawIdtChannel(g, idt);
-  const bLog = rawIdtChannel(b, idt);
+  const rLog = idtChannelRaw(r, idt);
+  const gLog = idtChannelRaw(g, idt);
+  const bLog = idtChannelRaw(b, idt);
   const mat =
     idt === 'apple-log'
       ? REC2020_TO_709
@@ -2262,7 +2522,7 @@ function composeIdtIntoLut(lutWorking: Lut3D, idt: IdtName): Float32Array {
   }
 
   const tickLog = new Float64Array(size);
-  for (let i = 0; i < size; i++) tickLog[i] = rawIdtChannel(i * scale, idt);
+  for (let i = 0; i < size; i++) tickLog[i] = idtChannelRaw(i * scale, idt);
   const mat =
     idt === 'apple-log'
       ? REC2020_TO_709
@@ -2379,6 +2639,164 @@ function applyStrengthToWorkOut(
   }
 }
 
+export function isIdentityTrim(trim?: ColoristTrim): boolean {
+  if (!trim) return true;
+  return (
+    (trim.exposure ?? 0) === 0 &&
+    (trim.contrast ?? 0) === 0 &&
+    (trim.temp ?? 0) === 0 &&
+    (trim.tint ?? 0) === 0 &&
+    (trim.saturation ?? 1) === 1 &&
+    (trim.hueShiftDeg ?? 0) === 0 &&
+    (trim.shadowTint?.[0] ?? 0) === 0 &&
+    (trim.shadowTint?.[1] ?? 0) === 0 &&
+    (trim.midTint?.[0] ?? 0) === 0 &&
+    (trim.midTint?.[1] ?? 0) === 0 &&
+    (trim.highTint?.[0] ?? 0) === 0 &&
+    (trim.highTint?.[1] ?? 0) === 0 &&
+    (trim.toeLift ?? 0) === 0 &&
+    (trim.shoulderRolloff ?? 0) === 0
+  );
+}
+
+export function applyColoristTrim(
+  lut: Lut3D,
+  trim?: ColoristTrim,
+  enforceMonotone = true
+): Lut3D {
+  validateTrim(trim);
+  const size = lut.size;
+  const len = size * size * size * 3;
+  for (let i = 0; i < len; i++) {
+    if (!Number.isFinite(lut.data[i]!)) {
+      throw new Error('LUT contains non-finite values');
+    }
+  }
+  if (isIdentityTrim(trim)) {
+    return {
+      ...lut,
+      data: new Float32Array(lut.data),
+    };
+  }
+  const t = trim!;
+  const expV = clamp(t.exposure ?? 0, -1.0, 1.0);
+  const conV = clamp(t.contrast ?? 0, -0.5, 0.5);
+  const tmpV = clamp(t.temp ?? 0, -1.0, 1.0);
+  const tntV = clamp(t.tint ?? 0, -1.0, 1.0);
+  const satV = clamp(t.saturation ?? 1.0, 0.0, 2.0);
+  const hueRad = (clamp(t.hueShiftDeg ?? 0, -30.0, 30.0) * Math.PI) / 180.0;
+  const shA = clamp(t.shadowTint?.[0] ?? 0, -0.12, 0.12);
+  const shB = clamp(t.shadowTint?.[1] ?? 0, -0.12, 0.12);
+  const mdA = clamp(t.midTint?.[0] ?? 0, -0.12, 0.12);
+  const mdB = clamp(t.midTint?.[1] ?? 0, -0.12, 0.12);
+  const hiA = clamp(t.highTint?.[0] ?? 0, -0.12, 0.12);
+  const hiB = clamp(t.highTint?.[1] ?? 0, -0.12, 0.12);
+  const toeV = clamp(t.toeLift ?? 0, -0.15, 0.15);
+  const shldV = clamp(t.shoulderRolloff ?? 0, -0.15, 0.15);
+
+  const hasExp = expV !== 0.0;
+  const expGain = hasExp ? Math.pow(2.0, expV) : 1.0;
+  const hasCon = conV !== 0.0;
+  const conK = 1.0 + 1.2 * conV;
+  const ch = Math.cos(hueRad);
+  const sh = Math.sin(hueRad);
+  const daWb = 0.010 * tmpV + 0.045 * tntV;
+  const dbWb = 0.048 * tmpV - 0.008 * tntV;
+
+  ensureCubeScratch(size);
+  const work = scratchCubeWork;
+  const src = lut.data;
+  const n3 = size * size * size;
+
+  const applyContrastCh = (x: number): number =>
+    x <= 0.5
+      ? 0.5 * Math.pow(clamp01(2.0 * x), conK)
+      : 1.0 - 0.5 * Math.pow(clamp01(2.0 * (1.0 - x)), conK);
+
+  for (let i = 0; i < n3; i++) {
+    const p = i * 3;
+    let r = clamp01(src[p]!);
+    let g = clamp01(src[p + 1]!);
+    let b = clamp01(src[p + 2]!);
+
+    if (hasExp) {
+      r = linearToSrgb(clamp01(srgbToLinear(r) * expGain));
+      g = linearToSrgb(clamp01(srgbToLinear(g) * expGain));
+      b = linearToSrgb(clamp01(srgbToLinear(b) * expGain));
+    }
+    if (hasCon) {
+      r = applyContrastCh(r);
+      g = applyContrastCh(g);
+      b = applyContrastCh(b);
+    }
+
+    const lr = srgbToLinear(clamp01(r));
+    const lg = srgbToLinear(clamp01(g));
+    const lb = srgbToLinear(clamp01(b));
+    const l_ = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb);
+    const m_ = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb);
+    const s_ = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb);
+
+    let L = 0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_;
+    const a0 = 1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_;
+    const b0 = 0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_;
+
+    if (toeV !== 0.0 || shldV !== 0.0) {
+      const om = 1.0 - L;
+      L = clamp01(L + toeV * 0.14 * om * om * om - shldV * 0.14 * L * L * L);
+    }
+
+    const a1 = satV * (ch * a0 - sh * b0);
+    const b1 = satV * (sh * a0 + ch * b0);
+
+    const tLo = clamp01(L / 0.08);
+    const tHi = clamp01((1.0 - L) / 0.08);
+    const fade = (tLo * tLo * (3.0 - 2.0 * tLo)) * (tHi * tHi * (3.0 - 2.0 * tHi));
+    const omL = 1.0 - L;
+    const wSh = omL * omL;
+    const wMid = 2.0 * L * omL;
+    const wHi = L * L;
+
+    const a2 = a1 + fade * (daWb + wSh * shA + wMid * mdA + wHi * hiA);
+    const b2 = b1 + fade * (dbWb + wSh * shB + wMid * mdB + wHi * hiB);
+
+    const ol = 0.9999999984505196 * L + 0.3963377921737678 * a2 + 0.21580375806075877 * b2;
+    const om2 = 1.0000000088817607 * L - 0.10556134232365633 * a2 - 0.0638541747717059 * b2;
+    const os = 1.0000000546724108 * L - 0.08948418209496574 * a2 - 1.2914855378640917 * b2;
+    const ol3 = ol * ol * ol;
+    const om3 = om2 * om2 * om2;
+    const os3 = os * os * os;
+    const lrOut = 4.076741661347994 * ol3 - 3.3077115904081933 * om3 + 0.23096992872942793 * os3;
+    const lgOut = -1.2684380040921763 * ol3 + 2.6097574006633715 * om3 - 0.3413193963102196 * os3;
+    const lbOut = -0.004196086541837074 * ol3 - 0.7034186144594495 * om3 + 1.7076147009309446 * os3;
+
+    work[p] = clamp01(linearToSrgb(lrOut));
+    work[p + 1] = clamp01(linearToSrgb(lgOut));
+    work[p + 2] = clamp01(linearToSrgb(lbOut));
+  }
+
+  if (enforceMonotone) {
+    projectMonotoneLattice(work, size, 64);
+  }
+
+  const outData = new Float32Array(len);
+  for (let i = 0; i < len; i++) {
+    outData[i] = clamp01(work[i]!);
+  }
+  const { inversionCount, inversionRate } = computeInversions(outData, size);
+  return {
+    ...lut,
+    data: outData,
+    diagnostics: lut.diagnostics
+      ? {
+          ...lut.diagnostics,
+          inversionCount,
+          inversionRate,
+        }
+      : undefined,
+  };
+}
+
 export function fitLut(options: FitLutOptions): Lut3D {
   const startMs = performance.now();
 
@@ -2397,16 +2815,22 @@ export function fitLut(options: FitLutOptions): Lut3D {
     throw new Error(`LUT size must be 17, 33, or 65; got ${size}`);
   }
   const strength = options.strength ?? 1.0;
-  if (strength < 0 || strength > 1) {
-    throw new Error(`strength must be in [0, 1], got ${strength}`);
+  if (!Number.isFinite(strength) || strength < 0 || strength > 1) {
+    throw new Error(`strength must be finite and in [0, 1], got ${strength}`);
   }
   const skinProtect = options.skinProtect ?? 0.5;
-  if (skinProtect < 0 || skinProtect > 1) {
-    throw new Error(`skinProtect must be in [0, 1], got ${skinProtect}`);
+  if (!Number.isFinite(skinProtect) || skinProtect < 0 || skinProtect > 1) {
+    throw new Error(`skinProtect must be finite and in [0, 1], got ${skinProtect}`);
   }
   const highlightRolloff = options.highlightRolloff ?? 0.0;
+  assertFiniteNumber(highlightRolloff, 'highlightRolloff');
   const shadowLift = options.shadowLift ?? 0.0;
+  assertFiniteNumber(shadowLift, 'shadowLift');
   const smoothness = options.smoothness ?? 0.35;
+  if (!Number.isFinite(smoothness) || smoothness < 0) {
+    throw new Error(`smoothness must be finite and >= 0, got ${smoothness}`);
+  }
+  validateTrim(options.trim);
   const idt: IdtName = options.idt ?? 'srgb';
   const mode: TransferMode = options.mode ?? 'balanced';
   if (mode !== 'balanced' && mode !== 'creative') {
@@ -2455,6 +2879,62 @@ export function fitLut(options: FitLutOptions): Lut3D {
     const refSamples = sampleReferences(options.references, MAX_SAMPLES_PER_IMAGE);
     refCount = refSamples.count;
 
+    const nEff = Math.min(sources.length, options.references.length);
+    const poolConf = clamp01((nEff - 1.0) / 3.0);
+    const isBal = mode === 'balanced';
+
+    const inv2Sigma2 = 1.0 / (2.0 * BAND_SIGMA * BAND_SIGMA);
+    const inv2Neu2 = 1.0 / (2.0 * 0.14 * 0.14);
+    const inv2Strict2 = 1.0 / (2.0 * 0.055 * 0.055);
+    const srcNeuDecay = scratchSrcNeu;
+    const srcStrictDecay = scratchSrcStrictNeu;
+    for (let i = 0; i < srcCount; i++) {
+      const av = srcSamples.a[i]!;
+      const bv = srcSamples.b[i]!;
+      const c2 = av * av + bv * bv;
+      srcNeuDecay[i] = Math.exp(-c2 * inv2Neu2);
+      srcStrictDecay[i] = Math.exp(-c2 * inv2Strict2);
+    }
+    const refNeuDecay = scratchRefNeu;
+    const refStrictDecay = scratchRefStrictNeu;
+    for (let i = 0; i < refSamples.count; i++) {
+      const av = refSamples.a[i]!;
+      const bv = refSamples.b[i]!;
+      const c2 = av * av + bv * bv;
+      refNeuDecay[i] = Math.exp(-c2 * inv2Neu2);
+      refStrictDecay[i] = Math.exp(-c2 * inv2Strict2);
+    }
+
+    const globS = strictNeutralGlobal(
+      srcSamples.a,
+      srcSamples.b,
+      srcSamples.weights,
+      srcStrictDecay,
+      srcCount
+    );
+    const globR = strictNeutralGlobal(
+      refSamples.a,
+      refSamples.b,
+      refSamples.weights,
+      refStrictDecay,
+      refSamples.count
+    );
+    const globShiftA = globR.muA - globS.muA;
+    const globShiftB = globR.muB - globS.muB;
+    const globNeuConf = clamp01((Math.min(globS.cov, globR.cov) - 0.02) / 0.14);
+
+    const epGain = (isBal ? 0.36 : 0.52) * (1.0 - poolConf);
+    const srgbEpSpline = fitSrgbEndpointCurve(
+      srcSamples.minRgb,
+      srcSamples.maxRgb,
+      srcCount,
+      refSamples.minRgb,
+      refSamples.maxRgb,
+      refSamples.count,
+      epGain,
+      Math.max(globNeuConf, 0.25)
+    );
+
     const lSpline = fitLuminanceCurve(
       srcSamples.L,
       srcSamples.weights,
@@ -2466,25 +2946,28 @@ export function fitLut(options: FitLutOptions): Lut3D {
       0.0
     );
 
-    const inv2Sigma2 = 1.0 / (2.0 * BAND_SIGMA * BAND_SIGMA);
-    const inv2Neu2 = 1.0 / (2.0 * 0.14 * 0.14);
-    const srcNeuDecay = scratchSrcNeu;
-    for (let i = 0; i < srcCount; i++) {
-      const av = srcSamples.a[i]!;
-      const bv = srcSamples.b[i]!;
-      srcNeuDecay[i] = Math.exp(-(av * av + bv * bv) * inv2Neu2);
-    }
-    const refNeuDecay = scratchRefNeu;
-    for (let i = 0; i < refSamples.count; i++) {
-      const av = refSamples.a[i]!;
-      const bv = refSamples.b[i]!;
-      refNeuDecay[i] = Math.exp(-(av * av + bv * bv) * inv2Neu2);
-    }
+    const { satRatio, satConf } = hueSectorSatRatio(
+      srcSamples.a,
+      srcSamples.b,
+      srcSamples.weights,
+      srcCount,
+      refSamples.a,
+      refSamples.b,
+      refSamples.weights,
+      refSamples.count
+    );
 
     const srcBandW = scratchSrcBandW;
     const refBandW = scratchRefBandW;
     const trFlat = new Float64Array(BAND_CENTERS.length * 8);
-    const oneMinusMkl = 1.0 - cfg.mklAlpha;
+
+    const mklAlpha = isBal
+      ? cfg.mklAlpha * poolConf
+      : cfg.mklAlpha * poolConf + 0.08 * (1.0 - poolConf) * globNeuConf;
+    const satAlpha = (isBal ? 0.50 : 0.74) * (1.0 - poolConf) * satConf;
+    const shiftAlpha = (1.0 - poolConf) * (isBal ? 0.62 : 0.90) + poolConf * cfg.shiftAlpha;
+    const sIso = 1.0 + satAlpha * (satRatio - 1.0);
+    const oneMinusMkl = 1.0 - mklAlpha;
 
     for (let k = 0; k < BAND_CENTERS.length; k++) {
       const ck = BAND_CENTERS[k]!;
@@ -2494,6 +2977,7 @@ export function fitLut(options: FitLutOptions): Lut3D {
         srcSamples.b,
         srcSamples.weights,
         srcNeuDecay,
+        srcStrictDecay,
         srcBandW,
         ck,
         inv2Sigma2,
@@ -2505,40 +2989,60 @@ export function fitLut(options: FitLutOptions): Lut3D {
         refSamples.b,
         refSamples.weights,
         refNeuDecay,
+        refStrictDecay,
         refBandW,
         ck,
         inv2Sigma2,
         refSamples.count
       );
-      const [mkl00, mkl01, mkl10, mkl11] = regularizedMkl2x2(
-        statsS.c00, statsS.c01, statsS.c11,
-        statsR.c00, statsR.c01, statsR.c11
-      );
-      const t00 = oneMinusMkl + cfg.mklAlpha * mkl00;
-      const t01 = cfg.mklAlpha * mkl01;
-      const t10 = cfg.mklAlpha * mkl10;
-      const t11 = oneMinusMkl + cfg.mklAlpha * mkl11;
 
-      const neuConfidence = clamp(
+      const muSUseA = (1.0 - poolConf) * statsS.strictMuA + poolConf * statsS.muA;
+      const muSUseB = (1.0 - poolConf) * statsS.strictMuB + poolConf * statsS.muB;
+      const muRUseA = (1.0 - poolConf) * statsR.strictMuA + poolConf * statsR.muA;
+      const muRUseB = (1.0 - poolConf) * statsR.strictMuB + poolConf * statsR.muB;
+
+      const bandSup = clamp01(
+        (Math.min(statsS.strictCoverage, statsR.strictCoverage) - 0.02) / 0.14
+      );
+      const rawShiftA = muRUseA - muSUseA;
+      const rawShiftB = muRUseB - muSUseB;
+      const ebW = poolConf + (1.0 - poolConf) * (0.50 * bandSup + 0.15);
+      const shrunkA = ebW * rawShiftA + (1.0 - ebW) * globShiftA;
+      const shrunkB = ebW * rawShiftB + (1.0 - ebW) * globShiftB;
+
+      const neuConf1 = Math.max(bandSup, 0.75 * globNeuConf);
+      const neuConfM = clamp(
         Math.min(statsS.neutralCoverage, statsR.neutralCoverage) / 0.18,
         0.15,
         1.0
       );
-      let shiftA = cfg.shiftAlpha * (statsR.muA - statsS.muA);
-      let shiftB = cfg.shiftAlpha * (statsR.muB - statsS.muB);
+      const scaleShiftGate = shiftAlpha * ((1.0 - poolConf) * neuConf1 + poolConf);
+      let shiftA = scaleShiftGate * shrunkA;
+      let shiftB = scaleShiftGate * shrunkB;
       const shiftNorm = Math.sqrt(shiftA * shiftA + shiftB * shiftB);
-      const maxShift = cfg.shiftMaxScale * neuConfidence + cfg.shiftMaxBase;
+      const maxShift =
+        (isBal ? 0.048 * neuConf1 + 0.004 : 0.066 * neuConf1 + 0.006) * (1.0 - poolConf) +
+        (cfg.shiftMaxScale * neuConfM + cfg.shiftMaxBase) * poolConf;
       if (shiftNorm > maxShift) {
         const scaleShift = maxShift / shiftNorm;
         shiftA *= scaleShift;
         shiftB *= scaleShift;
       }
 
+      const [mkl00, mkl01, mkl10, mkl11] = regularizedMkl2x2(
+        statsS.c00, statsS.c01, statsS.c11,
+        statsR.c00, statsR.c01, statsR.c11
+      );
+      const t00 = oneMinusMkl * sIso + mklAlpha * mkl00;
+      const t01 = mklAlpha * mkl01;
+      const t10 = mklAlpha * mkl10;
+      const t11 = oneMinusMkl * sIso + mklAlpha * mkl11;
+
       const off = k * 8;
-      trFlat[off] = statsS.muA;
-      trFlat[off + 1] = statsS.muB;
-      trFlat[off + 2] = statsS.muA + shiftA;
-      trFlat[off + 3] = statsS.muB + shiftB;
+      trFlat[off] = muSUseA;
+      trFlat[off + 1] = muSUseB;
+      trFlat[off + 2] = muSUseA + shiftA;
+      trFlat[off + 3] = muSUseB + shiftB;
       trFlat[off + 4] = t00;
       trFlat[off + 5] = t01;
       trFlat[off + 6] = t10;
@@ -2596,6 +3100,8 @@ export function fitLut(options: FitLutOptions): Lut3D {
 
     const coefHue = new Float64Array(6);
     const coefSat = new Float64Array(6);
+    const hueAlphaEff = cfg.hueAlpha * poolConf + (isBal ? 0.06 : 0.18) * (1.0 - poolConf);
+    const satHAlphaEff = cfg.satAlpha * poolConf + (isBal ? 0.08 : 0.20) * (1.0 - poolConf);
     fitHueHarmonicResidual(
       srcMklA,
       srcMklB,
@@ -2605,7 +3111,10 @@ export function fitLut(options: FitLutOptions): Lut3D {
       refSamples.b,
       refSamples.weights,
       refSamples.count,
-      cfg,
+      hueAlphaEff,
+      satHAlphaEff,
+      cfg.maxHueRad,
+      cfg.maxLogSat,
       coefHue,
       coefSat
     );
@@ -2613,13 +3122,14 @@ export function fitLut(options: FitLutOptions): Lut3D {
     evaluateLattice(
       workData,
       size,
+      srgbEpSpline,
       lSpline,
       trFlat,
       skinProtect,
       shadowLift,
       highlightRolloff,
       inv2Sigma2,
-      cfg.lumaAlpha,
+      cfg.lumaAlpha * poolConf,
       coefHue,
       coefSat,
       cfg.maxHueRad,
@@ -2631,7 +3141,7 @@ export function fitLut(options: FitLutOptions): Lut3D {
     applyStrengthToWorkOut(workData, size, strength, workOut);
   }
 
-  const lut: Lut3D = {
+  let lut: Lut3D = {
     size,
     domainMin: [0, 0, 0],
     domainMax: [1, 1, 1],
@@ -2641,6 +3151,10 @@ export function fitLut(options: FitLutOptions): Lut3D {
 
   if (idt !== 'srgb') {
     lut.data = composeIdtIntoLut(lut, idt);
+  }
+
+  if (!isIdentityTrim(options.trim)) {
+    lut = applyColoristTrim(lut, options.trim, idt === 'srgb' || idt === 'rec709');
   }
 
   const { inversionCount, inversionRate } = computeInversions(lut.data, size);

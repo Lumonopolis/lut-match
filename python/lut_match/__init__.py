@@ -18,14 +18,20 @@ from lut_match.io import (
     load_cube,
     load_hald_clut,
     load_image,
+    load_xmp_profile,
+    parse_xmp_profile,
     save_cube,
     save_hald_clut,
     save_image,
+    save_xmp_profile,
+    serialize_xmp_profile,
 )
-from lut_match.solver import solve_lut
+from lut_match.solver import ColoristTrim, apply_colorist_trim, solve_lut
 
 __all__ = [
+    "ColoristTrim",
     "SUPPORTED_IDTS",
+    "apply_colorist_trim",
     "apply_idt",
     "apply_lut",
     "ciede2000",
@@ -37,12 +43,16 @@ __all__ = [
     "load_cube",
     "load_hald_clut",
     "load_image",
+    "load_xmp_profile",
     "oklab_to_linear",
     "oklab_to_srgb",
+    "parse_xmp_profile",
     "rgb_to_lab",
     "save_cube",
     "save_hald_clut",
     "save_image",
+    "save_xmp_profile",
+    "serialize_xmp_profile",
     "solve_lut",
     "srgb_to_linear",
     "srgb_to_oklab",

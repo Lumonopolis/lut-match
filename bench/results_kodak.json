@@ -95,10 +95,10 @@
   },
   "cross_summary": {
     "lut_match": {
-      "cross_de00": 6.006110912200307,
-      "skin_de00": 5.977521186443667,
-      "skin_hue_err": 12.060053069618764,
-      "roughness": 0.006442245315868894,
+      "cross_de00": 5.088544590472023,
+      "skin_de00": 4.855224561664164,
+      "skin_hue_err": 8.610777535197881,
+      "roughness": 0.0048122173377269555,
       "inversion_rate": 0.0
     },
     "identity": {
@@ -145,20 +145,45 @@
     }
   },
   "creative_cross_summary": {
-    "cross_de00": 7.593070081355048,
-    "skin_de00": 7.513560960188574,
-    "skin_hue_err": 15.738705879786412,
-    "roughness": 0.008112844481239017,
+    "cross_de00": 5.287806022794778,
+    "skin_de00": 5.061661032659833,
+    "skin_hue_err": 10.988169882353906,
+    "roughness": 0.005829660981280667,
     "inversion_rate": 0.0
+  },
+  "slog3_to_look_summary": {
+    "lut_match": {
+      "de00": 5.169332942592106,
+      "skin_de00": 4.87114364384724
+    },
+    "lut_match_creative": {
+      "de00": 5.397695879312334,
+      "skin_de00": 5.119356908379077
+    },
+    "idt_only": {
+      "de00": 5.999922379192598,
+      "skin_de00": 5.586967778640212
+    },
+    "reinhard_lab": {
+      "de00": 12.63120088510057,
+      "skin_de00": 15.622194590477577
+    },
+    "mkl_oklab": {
+      "de00": 12.909134743428364,
+      "skin_de00": 15.659945507764693
+    }
   },
   "gains": {
     "paired_de00_reduction_pct": 4.770107886594893,
     "paired_vs_identity_pct": 76.11363059916776,
     "multi_still_vs_identity_pct": 31.731386757889435,
     "multi_still_vs_best_transfer_pct": 42.07837167275214,
-    "cross_de00_reduction_pct": 52.29381888063295,
-    "cross_skin_de00_reduction_pct": 58.37366113547889,
-    "roughness_reduction_pct": 67.85278725484706,
+    "cross_vs_identity_pct": 15.003632322150196,
+    "creative_cross_vs_identity_pct": 11.67527434776349,
+    "slog3_vs_idt_only_pct": 13.843336365165825,
+    "cross_de00_reduction_pct": 59.581993503662794,
+    "cross_skin_de00_reduction_pct": 66.18912479548715,
+    "roughness_reduction_pct": 75.98673025524843,
     "lut_match_inversion_rate": 0.0
   }
 }

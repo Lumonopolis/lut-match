@@ -32,7 +32,7 @@ export interface SampleSpec {
 }
 
 const BASE = import.meta.env.BASE_URL ?? '/';
-const TOS_ATTRIBUTION = 'Tears of Steel (Blender Foundation) · CC BY 3.0';
+const TOS_ATTRIBUTION = 'Tears of Steel · Blender Foundation · CC BY 3.0';
 
 function assetUrl(relPath: string): string {
   return `${BASE.replace(/\/$/, '')}/${relPath.replace(/^\//, '')}`;

@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { evaluateLutPoint, type ImageDataLike, type Lut3D } from 'lut-match-core';
-import { CloseIcon } from './Icons';
+import './controls.css';
 
 export type ScopeMode = 'vectorscope' | 'waveform' | 'parade' | 'cube3d';
 
@@ -10,7 +10,8 @@ interface ScopesProps {
   comparingOriginal: boolean;
   mode: ScopeMode;
   onModeChange: (mode: ScopeMode) => void;
-  onClose: () => void;
+  fitting?: boolean;
+  fitMs?: number | null;
   inversionCount?: number;
 }
 
@@ -54,188 +55,95 @@ function sampleGradedGrid(
   return out;
 }
 
-function drawVectorscope(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  pixels: Float32Array
-): void {
-  ctx.fillStyle = '#0d0e10';
-  ctx.fillRect(0, 0, w, h);
+const ink = '#ece8dc';
+const rule = 'rgba(233,227,211,.2)';
 
-  const cx = w * 0.5;
-  const cy = h * 0.5;
-  const radius = Math.min(w, h) * 0.41;
-
-  ctx.strokeStyle = 'rgba(180, 188, 200, 0.22)';
-  ctx.lineWidth = 1;
-  for (const frac of [0.25, 0.5, 0.75, 1.0]) {
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius * frac, 0, Math.PI * 2);
-    ctx.stroke();
-  }
+function drawVectorscope(ctx: CanvasRenderingContext2D, w: number, h: number, pixels: Float32Array) {
+  const cx = w / 2;
+  const cy = h / 2;
+  const radius = Math.min(w, h) * .41;
+  ctx.strokeStyle = rule;
   ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
   ctx.moveTo(cx - radius, cy);
   ctx.lineTo(cx + radius, cy);
   ctx.moveTo(cx, cy - radius);
   ctx.lineTo(cx, cy + radius);
   ctx.stroke();
 
-  const iRad = (123 * Math.PI) / 180;
-  ctx.strokeStyle = 'rgba(232, 186, 138, 0.75)';
+  const angle = 123 * Math.PI / 180;
+  ctx.strokeStyle = 'rgba(236,232,220,.6)';
   ctx.setLineDash([3, 3]);
   ctx.beginPath();
   ctx.moveTo(cx, cy);
-  ctx.lineTo(cx + Math.cos(iRad) * radius, cy - Math.sin(iRad) * radius);
+  ctx.lineTo(cx + radius * Math.cos(angle), cy - radius * Math.sin(angle));
   ctx.stroke();
   ctx.setLineDash([]);
 
-  const targets: [number, number, number, string][] = [
-    [1, 0, 0, 'R'],
-    [1, 1, 0, 'Yl'],
-    [0, 1, 0, 'G'],
-    [0, 1, 1, 'Cy'],
-    [0, 0, 1, 'B'],
-    [1, 0, 1, 'Mg'],
-  ];
-  ctx.font = '600 10.5px ui-monospace, monospace';
-  ctx.fillStyle = 'rgba(209, 213, 219, 0.85)';
-  ctx.strokeStyle = 'rgba(209, 213, 219, 0.55)';
-  for (const [tr, tg, tb, label] of targets) {
-    const cb = -0.168736 * tr - 0.331264 * tg + 0.5 * tb;
-    const cr = 0.5 * tr - 0.418688 * tg - 0.081312 * tb;
-    const px = cx + cb * 2 * radius * 0.86;
-    const py = cy - cr * 2 * radius * 0.86;
-    ctx.strokeRect(px - 3, py - 3, 6, 6);
-    ctx.fillText(label, px + 5, py + 3.5);
+  const targets = [
+    [1, 0, 0, 'R'], [1, 1, 0, 'Yl'], [0, 1, 0, 'G'],
+    [0, 1, 1, 'Cy'], [0, 0, 1, 'B'], [1, 0, 1, 'Mg'],
+  ] as const;
+  const x = (r: number, g: number, b: number) => cx + radius * 1.72 * (-.168736 * r - .331264 * g + .5 * b);
+  const y = (r: number, g: number, b: number) => cy - radius * 1.72 * (.5 * r - .418688 * g - .081312 * b);
+  ctx.globalAlpha = .6;
+  ctx.strokeStyle = ink;
+  ctx.fillStyle = ink;
+  for (const [r, g, b, label] of targets) {
+    const px = x(r, g, b);
+    const py = y(r, g, b);
+    const theta = Math.atan2(py - cy, px - cx);
+    ctx.strokeRect(px - 2.5, py - 2.5, 5, 5);
+    ctx.fillText(label, cx + (radius + 10) * Math.cos(theta), cy + (radius + 10) * Math.sin(theta));
   }
 
-  const img = ctx.getImageData(0, 0, w, h);
-  const buf = img.data;
-  const total = SAMPLE_W * SAMPLE_H;
-  for (let i = 0; i < total; i++) {
-    const p = i * 3;
-    const r = pixels[p]!;
-    const g = pixels[p + 1]!;
-    const b = pixels[p + 2]!;
-    const cb = -0.168736 * r - 0.331264 * g + 0.5 * b;
-    const cr = 0.5 * r - 0.418688 * g - 0.081312 * b;
-    const px = Math.round(cx + cb * 2 * radius * 0.86);
-    const py = Math.round(cy - cr * 2 * radius * 0.86);
-    if (px >= 1 && px < w - 1 && py >= 1 && py < h - 1) {
-      const addR = Math.round(12 + r * 32);
-      const addG = Math.round(12 + g * 32);
-      const addB = Math.round(12 + b * 32);
-      const idx = (py * w + px) * 4;
-      buf[idx] = Math.min(255, buf[idx]! + addR);
-      buf[idx + 1] = Math.min(255, buf[idx + 1]! + addG);
-      buf[idx + 2] = Math.min(255, buf[idx + 2]! + addB);
-      buf[idx + 3] = 255;
-    }
+  ctx.globalAlpha = .3;
+  for (let i = 0; i < pixels.length; i += 3) {
+    const r = pixels[i]!, g = pixels[i + 1]!, b = pixels[i + 2]!;
+    ctx.fillRect(x(r, g, b) - .55, y(r, g, b) - .55, 1.1, 1.1);
   }
-  ctx.putImageData(img, 0, 0);
 }
 
 function drawWaveform(
   ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
-  pixels: Float32Array
-): void {
-  ctx.fillStyle = '#0d0e10';
-  ctx.fillRect(0, 0, w, h);
-
-  ctx.strokeStyle = 'rgba(180, 188, 200, 0.2)';
-  ctx.lineWidth = 1;
-  for (const ire of [0.25, 0.5, 0.75]) {
-    const y = Math.round(h - 8 - ire * (h - 16)) + 0.5;
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(w, y);
-    ctx.stroke();
-  }
-
-  const img = ctx.getImageData(0, 0, w, h);
-  const buf = img.data;
-  const plotH = h - 16;
-
-  for (let sy = 0; sy < SAMPLE_H; sy++) {
-    for (let sx = 0; sx < SAMPLE_W; sx++) {
-      const p = (sy * SAMPLE_W + sx) * 3;
-      const r = pixels[p]!;
-      const g = pixels[p + 1]!;
-      const b = pixels[p + 2]!;
-      const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-      const px = Math.min(w - 1, Math.floor((sx / SAMPLE_W) * w));
-      const py = Math.max(0, Math.min(h - 1, Math.round(h - 8 - luma * plotH)));
-      const idx = (py * w + px) * 4;
-      buf[idx] = Math.min(255, buf[idx]! + 22);
-      buf[idx + 1] = Math.min(255, buf[idx + 1]! + 26);
-      buf[idx + 2] = Math.min(255, buf[idx + 2]! + 24);
-      buf[idx + 3] = 255;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-}
-
-function drawParade(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  pixels: Float32Array
-): void {
-  ctx.fillStyle = '#0d0e10';
-  ctx.fillRect(0, 0, w, h);
-
-  const third = Math.floor(w / 3);
-  ctx.strokeStyle = 'rgba(180, 188, 200, 0.2)';
-  ctx.lineWidth = 1;
-  for (const ire of [0.25, 0.5, 0.75]) {
-    const y = Math.round(h - 8 - ire * (h - 16)) + 0.5;
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(w, y);
-    ctx.stroke();
-  }
+  pixels: Float32Array,
+  parade: boolean
+) {
+  const left = 31;
+  const top = 24;
+  const plotH = h - top - 18;
+  const plotW = w - left - 14;
+  const groups = parade ? 3 : 1;
+  const width = plotW / groups;
+  const step = width / SAMPLE_W;
+  ctx.strokeStyle = rule;
+  ctx.fillStyle = ink;
   ctx.beginPath();
-  ctx.moveTo(third + 0.5, 0);
-  ctx.lineTo(third + 0.5, h);
-  ctx.moveTo(third * 2 + 0.5, 0);
-  ctx.lineTo(third * 2 + 0.5, h);
+  for (let i = 0; i <= 4; i++) {
+    const y = top + plotH * (1 - i / 4);
+    ctx.moveTo(left, y);
+    ctx.lineTo(left + plotW, y);
+    ctx.globalAlpha = .65;
+    ctx.fillText(String(i * 25), 16, y);
+  }
+  for (let i = 0; i <= groups; i++) {
+    const x = left + i * width;
+    ctx.moveTo(x, top);
+    ctx.lineTo(x, top + plotH);
+    if (parade && i < 3) ctx.fillText('RGB'[i]!, x + width / 2, 13);
+  }
+  ctx.globalAlpha = 1;
   ctx.stroke();
-
-  const img = ctx.getImageData(0, 0, w, h);
-  const buf = img.data;
-  const plotH = h - 16;
-
-  for (let sy = 0; sy < SAMPLE_H; sy++) {
-    for (let sx = 0; sx < SAMPLE_W; sx++) {
-      const p = (sy * SAMPLE_W + sx) * 3;
-      const localX = Math.min(third - 2, Math.floor((sx / SAMPLE_W) * (third - 2)));
-
-      const pr = Math.max(0, Math.min(h - 1, Math.round(h - 8 - pixels[p]! * plotH)));
-      const ir = (pr * w + localX) * 4;
-      buf[ir] = Math.min(255, buf[ir]! + 46);
-      buf[ir + 1] = Math.min(255, buf[ir + 1]! + 12);
-      buf[ir + 2] = Math.min(255, buf[ir + 2]! + 12);
-      buf[ir + 3] = 255;
-
-      const pg = Math.max(0, Math.min(h - 1, Math.round(h - 8 - pixels[p + 1]! * plotH)));
-      const ig = (pg * w + third + localX) * 4;
-      buf[ig] = Math.min(255, buf[ig]! + 14);
-      buf[ig + 1] = Math.min(255, buf[ig + 1]! + 46);
-      buf[ig + 2] = Math.min(255, buf[ig + 2]! + 16);
-      buf[ig + 3] = 255;
-
-      const pb = Math.max(0, Math.min(h - 1, Math.round(h - 8 - pixels[p + 2]! * plotH)));
-      const ib = (pb * w + third * 2 + localX) * 4;
-      buf[ib] = Math.min(255, buf[ib]! + 14);
-      buf[ib + 1] = Math.min(255, buf[ib + 1]! + 24);
-      buf[ib + 2] = Math.min(255, buf[ib + 2]! + 48);
-      buf[ib + 3] = 255;
+  ctx.globalAlpha = parade ? .23 : .32;
+  for (let i = 0; i < pixels.length; i += 3) {
+    const x = left + (i / 3 % SAMPLE_W) * step;
+    for (let channel = 0; channel < groups; channel++) {
+      const v = parade ? pixels[i + channel]! : .2126 * pixels[i]! + .7152 * pixels[i + 1]! + .0722 * pixels[i + 2]!;
+      ctx.fillRect(x + channel * width, top + (1 - v) * plotH - .55, Math.max(.7, step), 1.1);
     }
   }
-  ctx.putImageData(img, 0, 0);
 }
 
 interface Seg3D {
@@ -256,15 +164,11 @@ function drawLattice3D(
   lut: Lut3D,
   skipLut: boolean,
   yaw: number,
-  pitch: number,
-  inversionCount: number
+  pitch: number
 ): void {
-  ctx.fillStyle = '#0d0e10';
-  ctx.fillRect(0, 0, w, h);
-
   const cx = w * 0.5;
-  const cy = h * 0.52;
-  const scale = Math.min(w, h) * 0.44;
+  const cy = h * 0.5;
+  const scale = Math.min(w, h) * 0.49;
   const cyaw = Math.cos(yaw);
   const syaw = Math.sin(yaw);
   const cp = Math.cos(pitch);
@@ -282,7 +186,6 @@ function drawLattice3D(
     return [cx + x1 * scale * persp, cy - y2 * scale * persp, z2];
   };
 
-  // Ghost unit identity cube wireframe
   const corners: [number, number, number][] = [
     [0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0],
     [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1],
@@ -292,7 +195,7 @@ function drawLattice3D(
     [0, 1], [0, 2], [0, 4], [1, 3], [1, 5], [2, 3],
     [2, 6], [3, 7], [4, 5], [4, 6], [5, 7], [6, 7],
   ];
-  ctx.strokeStyle = 'rgba(170, 180, 196, 0.22)';
+  ctx.strokeStyle = 'rgba(233,227,211,.4)';
   ctx.lineWidth = 1;
   ctx.setLineDash([2, 3]);
   ctx.beginPath();
@@ -303,7 +206,6 @@ function drawLattice3D(
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // Sample warped 6x6x6 RGB lattice directly from the fitted LUT
   const N = 6;
   const invN = 1 / (N - 1);
   const pts = new Float32Array(N * N * N * 6); // [sx, sy, sz, rr, gg, bb]
@@ -360,200 +262,143 @@ function drawLattice3D(
     }
   }
 
-  // Painter's depth sort (back-to-front)
   segs.sort((a, b) => a.z - b.z);
   ctx.lineWidth = 1.15;
   for (const s of segs) {
-    const depthAlpha = Math.max(0.28, Math.min(0.95, 0.55 + s.z * 0.48));
-    ctx.strokeStyle = `rgba(${s.r}, ${s.g}, ${s.b}, ${depthAlpha.toFixed(2)})`;
+    const depthAlpha = Math.max(0.34, Math.min(0.96, 0.62 + s.z * 0.52));
+    ctx.strokeStyle = `rgba(${42 + s.r * .82},${40 + s.g * .82},${36 + s.b * .82},${depthAlpha})`;
     ctx.beginPath();
     ctx.moveTo(s.x1, s.y1);
     ctx.lineTo(s.x2, s.y2);
     ctx.stroke();
   }
 
-  // Primary axis labels
-  ctx.font = '600 10px ui-monospace, monospace';
-  const labels: [number, string, string][] = [
-    [1, 'R', '#f87171'],
-    [2, 'G', '#4ade80'],
-    [4, 'B', '#60a5fa'],
-  ];
-  for (const [idx, txt, col] of labels) {
-    ctx.fillStyle = col;
-    ctx.fillText(txt, pCorners[idx]![0] + 4, pCorners[idx]![1] + 3);
+  for (const [index, label] of [[1, 'R'], [2, 'G'], [4, 'B']] as const) {
+    const [x, y] = pCorners[index]!;
+    ctx.fillStyle = ink;
+    ctx.strokeStyle = '#040405';
+    ctx.lineWidth = 2;
+    const xLabel = x + Math.sign(x - cx) * 9;
+    const yLabel = Math.max(10, Math.min(h - 10, y));
+    ctx.strokeText(label, xLabel, yLabel);
+    ctx.fillText(label, xLabel, yLabel);
   }
-
-  // Subtle status tag inside the 3D viewport
-  ctx.font = '600 10px ui-monospace, monospace';
-  ctx.fillStyle = inversionCount === 0 ? 'rgba(74, 222, 128, 0.9)' : 'rgba(251, 191, 36, 0.9)';
-  const tag = `${lut.size}³ · ${inversionCount} inv`;
-  const tw = ctx.measureText(tag).width;
-  ctx.fillText(tag, w - tw - 8, h - 7);
 }
 
-export function Scopes({
-  source,
-  lut,
-  comparingOriginal,
-  mode,
-  onModeChange,
-  onClose,
-  inversionCount = 0,
-}: ScopesProps) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [orbit, setOrbit] = useState<{ yaw: number; pitch: number }>({
-    yaw: -0.62,
-    pitch: 0.42,
-  });
-  const dragRef = useRef<{ x: number; y: number; yaw: number; pitch: number } | null>(null);
+const modes = [
+  ['vectorscope', 'Vector'],
+  ['waveform', 'Luma'],
+  ['parade', 'RGB'],
+  ['cube3d', '3D Cube'],
+] as const;
+const initialOrbit = { yaw: -.62, pitch: .42 };
+const limitPitch = (n: number) => Math.min(1.25, Math.max(-1.25, n));
 
-  const renderScope = useCallback(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const w = Math.max(200, Math.round(rect.width || 276));
-    const h = Math.max(130, Math.round(rect.height || 176));
-    if (canvas.width !== w || canvas.height !== h) {
-      canvas.width = w;
-      canvas.height = h;
+export function Scopes({
+  source, lut, comparingOriginal, mode, onModeChange, fitting, fitMs, inversionCount = 0,
+}: ScopesProps) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [orbit, setOrbit] = useState(initialOrbit);
+  const drag = useRef({ x: 0, y: 0, ...initialOrbit });
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const cube = mode === 'cube3d';
+  const active = modes.findIndex(([id]) => id === mode);
+
+  useLayoutEffect(() => {
+    const canvas = canvasRef.current!;
+    const measure = () => setSize({ w: canvas.clientWidth, h: canvas.clientHeight });
+    const observer = new ResizeObserver(measure);
+    observer.observe(canvas);
+    measure();
+    return () => observer.disconnect();
+  }, []);
+
+  useLayoutEffect(() => {
+    const { w, h } = size;
+    if (!w || !h || fitting) return;
+    const canvas = canvasRef.current!;
+    const scale = Math.max(3, window.devicePixelRatio);
+    if (canvas.width !== Math.round(scale * w) || canvas.height !== Math.round(scale * h)) {
+      canvas.width = Math.round(scale * w);
+      canvas.height = Math.round(scale * h);
     }
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-
+    ctx.save();
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    ctx.font = '11px B6M, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
     if (mode === 'cube3d') {
-      drawLattice3D(ctx, w, h, lut, comparingOriginal, orbit.yaw, orbit.pitch, inversionCount);
-      return;
-    }
-
-    const graded = sampleGradedGrid(source, lut, comparingOriginal);
-    if (mode === 'vectorscope') {
-      drawVectorscope(ctx, w, h, graded);
-    } else if (mode === 'waveform') {
-      drawWaveform(ctx, w, h, graded);
+      drawLattice3D(ctx, w, h, lut, comparingOriginal, orbit.yaw, orbit.pitch);
     } else {
-      drawParade(ctx, w, h, graded);
+      const pixels = sampleGradedGrid(source, lut, comparingOriginal);
+      if (mode === 'vectorscope') drawVectorscope(ctx, w, h, pixels);
+      else drawWaveform(ctx, w, h, pixels, mode === 'parade');
     }
-  }, [source, lut, comparingOriginal, mode, orbit, inversionCount]);
-
-  useEffect(() => {
-    renderScope();
-  }, [renderScope]);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => renderScope());
-    ro.observe(canvas);
-    return () => ro.disconnect();
-  }, [renderScope]);
-
-  const scopeTabs: readonly [ScopeMode, string][] = [
-    ['vectorscope', 'Vector'],
-    ['waveform', 'Luma'],
-    ['parade', 'RGB'],
-    ['cube3d', '3D Cube'],
-  ];
+    ctx.restore();
+  }, [source, lut, comparingOriginal, mode, orbit, size, fitting]);
 
   return (
     <section className="scopes-panel" aria-label="Color scopes">
-      <div className="scopes-header">
-        <div
-          className="segmented segmented-fill"
-          role="tablist"
-          aria-label="Scope mode"
-          onKeyDown={(e) => {
-            if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-            e.preventDefault();
-            const cur = scopeTabs.findIndex(([id]) => id === mode);
-            const next =
-              (cur + (e.key === 'ArrowRight' ? 1 : -1) + scopeTabs.length) % scopeTabs.length;
-            const nextId = scopeTabs[next]![0];
-            onModeChange(nextId);
-            const btns = e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
-            btns[next]?.focus();
-          }}
-        >
-          {scopeTabs.map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={mode === id}
-              tabIndex={mode === id ? 0 : -1}
-              className={`segmented-btn ${mode === id ? 'is-active' : ''}`}
-              onClick={() => onModeChange(id)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <button
-          type="button"
-          className="icon-btn icon-btn-sm"
-          aria-label="Close scopes"
-          onClick={onClose}
-        >
-          <CloseIcon size={14} />
-        </button>
+      <div className="scope-tabs" role="group" aria-label="Scope mode" onKeyDown={(e) => {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        e.preventDefault();
+        const index = (active + (e.key === 'ArrowRight' ? 1 : -1) + modes.length) % modes.length;
+        onModeChange(modes[index]![0]);
+        e.currentTarget.querySelectorAll('button')[index]?.focus();
+      }}>
+        {modes.map(([id, label]) => (
+          <button type="button" key={id} className="leader" data-mode={id}
+            aria-pressed={id === mode} onClick={() => onModeChange(id)}>{label}</button>
+        ))}
       </div>
       <div
-        role="tabpanel"
-        tabIndex={mode === 'cube3d' ? 0 : undefined}
-        aria-label={mode === 'cube3d' ? 'Interactive 3D RGB LUT lattice (drag or arrow keys to orbit)' : `${mode} color scope`}
-        className={`scope-canvas-wrap ${mode === 'cube3d' ? 'is-orbitable' : ''}`}
+        role={cube ? 'group' : 'img'}
+        tabIndex={cube ? 0 : undefined}
+        aria-busy={fitting}
+        aria-label={cube ? 'Interactive 3D RGB LUT lattice (drag or arrow keys to orbit)' : `${modes[active]![1]} color scope`}
+        className={`scope-canvas-wrap${cube ? ' is-orbitable' : ''}`}
         onPointerDown={(e) => {
-          if (mode !== 'cube3d') return;
+          if (!cube || !e.isPrimary || e.button !== 0) return;
           e.currentTarget.setPointerCapture(e.pointerId);
-          dragRef.current = { x: e.clientX, y: e.clientY, yaw: orbit.yaw, pitch: orbit.pitch };
+          drag.current = { x: e.clientX, y: e.clientY, ...orbit };
         }}
         onPointerMove={(e) => {
-          if (!dragRef.current || mode !== 'cube3d') return;
-          const dx = e.clientX - dragRef.current.x;
-          const dy = e.clientY - dragRef.current.y;
+          if (!cube || !e.isPrimary || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+          const rect = e.currentTarget.getBoundingClientRect();
           setOrbit({
-            yaw: dragRef.current.yaw + dx * 0.012,
-            pitch: Math.max(-1.25, Math.min(1.25, dragRef.current.pitch + dy * 0.012)),
+            yaw: drag.current.yaw + (e.clientX - drag.current.x) / rect.width * 3.55,
+            pitch: limitPitch(drag.current.pitch + (e.clientY - drag.current.y) / rect.height * 2.83),
           });
         }}
-        onPointerUp={(e) => {
-          dragRef.current = null;
-          if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-            e.currentTarget.releasePointerCapture(e.pointerId);
-          }
-        }}
-        onPointerCancel={() => {
-          dragRef.current = null;
-        }}
         onKeyDown={(e) => {
-          if (mode !== 'cube3d') return;
-          const step = e.shiftKey ? 0.25 : 0.1;
-          if (e.key === 'ArrowLeft') {
-            e.preventDefault();
-            setOrbit((o) => ({ ...o, yaw: o.yaw - step }));
-          } else if (e.key === 'ArrowRight') {
-            e.preventDefault();
-            setOrbit((o) => ({ ...o, yaw: o.yaw + step }));
-          } else if (e.key === 'ArrowUp') {
-            e.preventDefault();
-            setOrbit((o) => ({ ...o, pitch: Math.max(-1.25, o.pitch - step) }));
-          } else if (e.key === 'ArrowDown') {
-            e.preventDefault();
-            setOrbit((o) => ({ ...o, pitch: Math.min(1.25, o.pitch + step) }));
-          } else if (e.key === '0' || e.key === 'Backspace') {
-            e.preventDefault();
-            setOrbit({ yaw: -0.62, pitch: 0.42 });
+          if (!cube) return;
+          const step = e.shiftKey ? .25 : .1;
+          switch (e.key) {
+            case 'ArrowLeft': setOrbit({ ...orbit, yaw: orbit.yaw - step }); break;
+            case 'ArrowRight': setOrbit({ ...orbit, yaw: orbit.yaw + step }); break;
+            case 'ArrowUp': setOrbit({ ...orbit, pitch: limitPitch(orbit.pitch - step) }); break;
+            case 'ArrowDown': setOrbit({ ...orbit, pitch: limitPitch(orbit.pitch + step) }); break;
+            case '0': case 'Backspace': setOrbit(initialOrbit); break;
+            default: return;
           }
+          e.preventDefault();
         }}
-        onDoubleClick={() => {
-          if (mode === 'cube3d') setOrbit({ yaw: -0.62, pitch: 0.42 });
-        }}
+        onDoubleClick={() => { if (cube) setOrbit(initialOrbit); }}
       >
-        <canvas
-          ref={canvasRef}
-          className="scope-canvas"
-          aria-hidden="true"
-        />
+        <canvas ref={canvasRef} className="scope-canvas" aria-hidden="true" />
+        {fitting && (
+          <div className="academy-leader" aria-hidden="true">
+            <div className="academy-sweep" />
+            <span>3</span><span>2</span><span>1</span>
+          </div>
+        )}
+      </div>
+      <div className="scope-stats">
+        <span>{lut.size}³ · {inversionCount} {inversionCount === 1 ? 'inversion' : 'inversions'}</span>
+        <span>{fitting ? 'fitting…' : fitMs != null && `fit ${Math.round(fitMs)} ms`}</span>
       </div>
     </section>
   );

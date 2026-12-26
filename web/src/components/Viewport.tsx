@@ -2,11 +2,9 @@ import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 
 import { applyLutCpu, type ImageDataLike, type Lut3D } from 'lut-match-core';
 import type { VideoSourceTrack } from '../samples';
 import {
-  CameraIcon,
   LoopIcon,
   PauseIcon,
   PlayIcon,
-  WipeArrowsIcon,
 } from './Icons';
 
 interface ViewportProps {
@@ -21,6 +19,8 @@ interface ViewportProps {
   onScopeFrame?: (frame: ImageDataLike) => void;
   getCurrentFrameRef?: MutableRefObject<(() => ImageDataLike) | null>;
   attribution?: string;
+  look: string;
+  message: string;
 }
 
 const f32Buf = new Float32Array(1);
@@ -301,14 +301,13 @@ export function Viewport({
   onFitVideoFrame,
   onScopeFrame,
   getCurrentFrameRef,
-  attribution,
+  attribution, look, message,
 }: ViewportProps) {
   const frameRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const scratchCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const scopeCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const glStateRef = useRef<GlState | null>(null);
   const glMaxTexSizeRef = useRef<number | null>(null);
 
@@ -489,6 +488,7 @@ export function Viewport({
     if (!glStateRef.current) {
       const state = initGl(canvas);
       glStateRef.current = state;
+      if (frameRef.current) frameRef.current.dataset.renderer = state?.mode ?? "cpu";
       if (!state) {
         setUseCpuCanvas(true);
       } else if (state.mode === 'webgl1-atlas') {
@@ -671,6 +671,8 @@ export function Viewport({
       if (!active) return;
       setVideoReady(true);
       drawFrameNow(true);
+      const frame = captureVideoImage(192);
+      if (frame) onScopeFrame?.(frame);
       void video.play().catch(() => {
         if (active) setPlaying(false);
       });
@@ -686,7 +688,7 @@ export function Viewport({
       setCurrentTime(video.currentTime);
       drawFrameNow(true);
       if (onScopeFrame) {
-        const small = captureVideoImage(160);
+        const small = captureVideoImage(192);
         if (small) onScopeFrame(small);
       }
     };
@@ -728,28 +730,15 @@ export function Viewport({
       drawFrameNow(true);
       if (onScopeFrame && now - lastScopeMs > 85) {
         lastScopeMs = now;
-        const video = videoRef.current;
-        if (video && video.readyState >= 2 && video.videoWidth > 0) {
-          let sc = scopeCanvasRef.current;
-          if (!sc) {
-            sc = document.createElement('canvas');
-            sc.width = 160;
-            sc.height = 100;
-            scopeCanvasRef.current = sc;
-          }
-          const ctx = sc.getContext('2d', { willReadFrequently: true });
-          if (ctx) {
-            ctx.drawImage(video, 0, 0, 160, 100);
-            const px = ctx.getImageData(0, 0, 160, 100).data;
-            onScopeFrame({ width: 160, height: 100, data: new Uint8ClampedArray(px) });
-          }
-        }
+        const frame = captureVideoImage(192);
+        if (frame) onScopeFrame(frame);
+        if (videoRef.current) setCurrentTime(videoRef.current.currentTime);
       }
       rafId = requestAnimationFrame(tick);
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [isVideo, playing, drawFrameNow, onScopeFrame]);
+  }, [isVideo, playing, drawFrameNow, onScopeFrame, captureVideoImage]);
 
   const togglePlay = useCallback(() => {
     const video = videoRef.current;
@@ -781,6 +770,17 @@ export function Viewport({
     if (rect.width <= 0) return;
     const next = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
     onSplitChange(next);
+  }
+
+  function seek(time: number) {
+    if (!videoRef.current || !duration || !Number.isFinite(time)) return;
+    videoRef.current.currentTime = Math.max(0, Math.min(duration, time));
+    setCurrentTime(videoRef.current.currentTime);
+  }
+
+  function scrub(e: React.PointerEvent<HTMLDivElement>) {
+    const r = e.currentTarget.getBoundingClientRect();
+    seek((e.clientX - r.left) / r.width * duration);
   }
 
   const dispW = isVideo && videoDims ? videoDims.w : source.width;
@@ -834,141 +834,105 @@ export function Viewport({
         </video>
       )}
 
-      <div ref={frameRef} className="viewport-frame">
-        <div
-          ref={wrapRef}
-          className="viewport-canvas-wrap"
-          style={wrapStyle}
-          onPointerDown={(e) => {
-            draggingSplitRef.current = true;
-            e.currentTarget.setPointerCapture(e.pointerId);
-            updateSplitFromClientX(e.clientX);
-          }}
-          onPointerMove={(e) => {
-            if (!draggingSplitRef.current) return;
-            updateSplitFromClientX(e.clientX);
-          }}
-          onPointerUp={(e) => {
-            draggingSplitRef.current = false;
-            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-              e.currentTarget.releasePointerCapture(e.pointerId);
-            }
-          }}
-          onPointerCancel={() => {
-            draggingSplitRef.current = false;
-          }}
-        >
-          <canvas
-            key={useCpuCanvas ? 'cpu-2d' : 'webgl'}
-            ref={canvasRef}
-            className="viewport-canvas"
-            aria-label="Color grading preview"
-          />
-          {!comparingOriginal && (
-            <button
-              type="button"
-              className="split-handle"
-              style={{ left: `${splitPos * 100}%` }}
-              role="slider"
-              aria-label="Before and after split"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.round(splitPos * 100)}
-              onDoubleClick={(e) => {
-                e.stopPropagation();
-                onSplitChange(0.5);
-              }}
-              onKeyDown={(e) => {
-                const step = e.shiftKey ? 0.1 : 0.02;
-                if (e.key === 'ArrowLeft') {
-                  e.preventDefault();
-                  onSplitChange(Math.max(0, splitPos - step));
-                } else if (e.key === 'ArrowRight') {
-                  e.preventDefault();
-                  onSplitChange(Math.min(1, splitPos + step));
-                } else if (e.key === 'Home') {
-                  e.preventDefault();
-                  onSplitChange(0);
-                } else if (e.key === 'End') {
-                  e.preventDefault();
-                  onSplitChange(1);
-                }
-              }}
-            >
-              <span className="split-line" aria-hidden="true" />
-              <span className="split-knob" aria-hidden="true">
-                <WipeArrowsIcon size={12} />
-              </span>
-            </button>
-          )}
-          {comparingOriginal && <span className="split-tag">Original</span>}
-          {attribution && <span className="attrib-pill">{attribution}</span>}
+      <div className="mask">
+        <div className="legends mono">
+          <span>{(comparingOriginal || splitPos > 0) && 'Source'}</span>
+          {!comparingOriginal && splitPos < 1 && <span>Graded · {look}</span>}
         </div>
-        {draggingOver && <div className="drop-overlay">Drop image or MP4 / WebM video</div>}
-      </div>
-
-      {isVideo && (
-        <div className="transport-bar" role="region" aria-label="Video playback">
-          <button
-            type="button"
-            className="icon-btn icon-btn-sm"
-            aria-label={playing ? 'Pause video' : 'Play video'}
-            title={playing ? 'Pause (Space)' : 'Play (Space)'}
-            onClick={togglePlay}
-          >
-            {playing ? <PauseIcon size={13} /> : <PlayIcon size={13} />}
-          </button>
-
-          <span className="timecode" aria-live="off">
-            {formatTimecode(currentTime)} / {formatTimecode(duration)}
-          </span>
-
-          <input
-            type="range"
-            className="transport-scrubber"
-            aria-label="Video timeline"
-            min={0}
-            max={duration > 0 ? duration : 1}
-            step={0.02}
-            value={Math.min(currentTime, duration > 0 ? duration : 1)}
-            onChange={(e) => {
-              const t = Number(e.target.value);
-              setCurrentTime(t);
-              const video = videoRef.current;
-              if (video && Number.isFinite(t)) {
-                video.currentTime = t;
+        <div ref={frameRef} id="screen" className="viewport-frame">
+          <div
+            ref={wrapRef}
+            className="viewport-canvas-wrap"
+            style={wrapStyle}
+            role="slider" aria-label="Before and after split" tabIndex={0}
+            aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(splitPos * 100)}
+            onDoubleClick={() => onSplitChange(.5)}
+            onKeyDown={e => {
+              const step = e.shiftKey ? .1 : .02;
+              const next: Record<string, number> = {
+                ArrowLeft: splitPos - step, ArrowRight: splitPos + step, Home: 0, End: 1,
+              };
+              if (next[e.key] === undefined) return;
+              e.preventDefault();
+              onSplitChange(Math.max(0, Math.min(1, next[e.key]!)));
+            }}
+            onPointerDown={(e) => {
+              if (!e.isPrimary || e.button !== 0) return;
+              draggingSplitRef.current = true;
+              e.currentTarget.setPointerCapture(e.pointerId);
+              updateSplitFromClientX(e.clientX);
+            }}
+            onPointerMove={(e) => {
+              if (!draggingSplitRef.current || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+              updateSplitFromClientX(e.clientX);
+            }}
+            onPointerUp={(e) => {
+              draggingSplitRef.current = false;
+              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                e.currentTarget.releasePointerCapture(e.pointerId);
               }
             }}
-          />
-
-          <button
-            type="button"
-            className={`icon-btn icon-btn-sm ${looping ? 'is-active' : ''}`}
-            aria-label="Toggle video loop"
-            aria-pressed={looping}
-            title="Loop playback"
-            onClick={() => setLooping((v) => !v)}
+            onPointerCancel={() => {
+              draggingSplitRef.current = false;
+            }}
           >
-            <LoopIcon size={13} />
-          </button>
-
-          {onFitVideoFrame && (
-            <button
-              type="button"
-              className="btn btn-sm"
-              aria-label="Fit LUT from current video frame"
-              title="Re-fit 3D LUT using this exact video frame"
-              onClick={() => {
-                const captured = captureVideoImage(960);
-                if (captured) onFitVideoFrame(captured);
-              }}
-            >
-              <CameraIcon size={13} />
-              Fit Frame
-            </button>
-          )}
+            <canvas
+              key={useCpuCanvas ? 'cpu-2d' : 'webgl'}
+              ref={canvasRef}
+              className="viewport-canvas"
+              aria-label="Color grading preview"
+            />
+            {!comparingOriginal && splitPos > 0 && splitPos < 1 &&
+              <i className="wipe" style={{ left: splitPos * 100 + '%' }} />}
+          </div>
+          {draggingOver && <div className="drop-overlay">Drop image or video</div>}
         </div>
-      )}
+        <div className="credit">{attribution}</div>
+      </div>
+      <div className="transport" role="region" aria-label="Playback">
+        {isVideo && <>
+          <button className="leader primary" id="play" aria-label={playing ? 'Pause video' : 'Play video'}
+            disabled={!videoReady} title="Play or pause (Space)" onClick={togglePlay}>
+            {playing ? <PauseIcon /> : <PlayIcon />}
+          </button>
+          <span className="timecode mono">{formatTimecode(currentTime)}
+            <span> / {duration.toFixed(1)}</span>
+          </span>
+          <button className="leader" id="loop" aria-label="Loop video" aria-pressed={looping}
+            onClick={() => setLooping(v => !v)}><LoopIcon /></button>
+        </>}
+        <div className="transport-film">
+          {isVideo && <div id="scrub" role="slider" aria-label="Video timeline" tabIndex={0}
+            aria-valuemin={0} aria-valuemax={duration} aria-valuenow={Math.min(currentTime, duration)}
+            aria-valuetext={formatTimecode(currentTime)}
+            onPointerDown={e => {
+              if (e.isPrimary && e.button === 0) {
+                e.currentTarget.setPointerCapture(e.pointerId);
+                scrub(e);
+              }
+            }}
+            onPointerMove={e => { if (e.currentTarget.hasPointerCapture(e.pointerId)) scrub(e); }}
+            onKeyDown={e => {
+              const step = e.shiftKey ? 1 : .02;
+              const next: Record<string, number> = {
+                ArrowRight: currentTime + step, ArrowLeft: currentTime - step, Home: 0, End: duration,
+              };
+              if (next[e.key] === undefined) return;
+              e.preventDefault();
+              seek(next[e.key]!);
+            }}>
+            <i className="progress" style={{ width: (duration ? currentTime / duration * 100 : 0) + '%' }}>
+              <i className="cue" />
+            </i>
+          </div>}
+          <output id="message" className="mono" aria-live="polite" title={message}>{message}</output>
+        </div>
+        {isVideo && onFitVideoFrame && <button id="fit" className="leader" disabled={!videoReady}
+          onClick={() => {
+            const frame = captureVideoImage(960);
+            if (frame) onFitVideoFrame(frame);
+          }}>Fit this frame</button>}
+      </div>
     </div>
   );
 }

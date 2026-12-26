@@ -1,6 +1,6 @@
 # lut-match
 
-Fit smooth, zero-inversion Adobe `.cube` 3D LUTs (`17³` / `33³` / `65³`), Adobe Lightroom/ACR `.xmp` Creative Profiles, and Level-8 HaldCLUT PNGs from one or more reference stills in Python, with batch folder grading.
+Fit smooth Adobe `.cube` 3D LUTs (`17³` / `33³` / `65³`), Adobe Lightroom/ACR `.xmp` Creative Profiles, and Level-8 HaldCLUT PNGs from one or more reference stills in Python, with batch folder grading.
 
 ![lut-match showcase](https://raw.githubusercontent.com/Lumonopolis/lut-match/main/docs/assets/hero-compare.png)
 
@@ -43,4 +43,4 @@ save_xmp_profile(lut, "grade.xmp", title="My Grade", group="lut-match")
 graded = apply_lut(src, lut)
 ```
 
-Supports 6 Input Device Transforms (`srgb`, `rec709`, `apple-log`, `slog3`, `vlog`, `clog3`), content-invariant single-still & multi-still pooling, post-fit 3-way `ColoristTrim`, and `0.00%` monotonicity inversions in sRGB/Rec.709 working space.
+Supports 6 camera Input Device Transforms (`srgb`, `rec709`, `apple-log`, `slog3`, `vlog`, `clog3`), single-still and multi-still pooling, post-fit 3-way trim, and `0.00%` lattice inversions in sRGB/Rec.709 working space.

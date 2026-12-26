@@ -1,20 +1,21 @@
 # lut-match
 
-> Fit smooth, zero-inversion Adobe `.cube` 3D LUTs (`17^3`, `33^3`, `65^3`), Adobe Lightroom/ACR `.xmp` Creative Profiles (`32^3` DNG `RGBTable`), and Level-8 HaldCLUT PNGs from film stills locally in Python, TypeScript, and WebGL2. MIT licensed, deterministic math, zero neural weights.
+> Match two cameras or transfer film-still color to video and photos locally in WebGL2, Python, and TypeScript. Export smooth `.cube` 3D LUTs (`17^3`, `33^3`, `65^3`), Adobe Lightroom/ACR `.xmp` Creative Profiles, and Level-8 HaldCLUT PNGs. MIT licensed, no neural weights; your media stays on your device.
 
 ## Links
 
-- [Browser Studio](https://lumonopolis.github.io/lut-match/): Zero-upload WebGL2 studio with 60 fps `<video>` & still grading, split-wipe, live 3-way colorist trim wheels, Vectorscope/Waveform/RGB Parade/3D RGB Lattice, and 1-click `.cube` / `.xmp` / HaldCLUT / PNG export.
-- [GitHub Repository](https://github.com/Lumonopolis/lut-match): Full source code, batch CLI, tests, and visual contact sheets.
-- [README (Raw Markdown)](https://raw.githubusercontent.com/Lumonopolis/lut-match/main/README.md): Overview, real-use showcase, and quickstart.
-- [Benchmarks (Raw Markdown)](https://raw.githubusercontent.com/Lumonopolis/lut-match/main/BENCHMARKS.md): Kodak-24 real-photo 4-regime evaluation (including Sony S-Log3-to-Look), synthetic suite, rival comparison, and 6-IDT + `.xmp` Python/TS parity (`< 2.2e-7`).
-- [PyPI (`lut-match`)](https://pypi.org/project/lut-match/): `pip install lut-match`
-- [npm (`lut-match-core`)](https://www.npmjs.com/package/lut-match-core): `npm install lut-match-core`
+- [Browser Studio](https://lumonopolis.github.io/lut-match/): Local WebGL2 studio with `<video>` and still grading, split-wipe, live 3-way trackball trim wheels, Vectorscope/Waveform/RGB Parade/3D RGB Lattice, and `.cube` / `.xmp` / HaldCLUT / PNG export.
+- [Showcase Demo (24.2 s)](https://lumonopolis.github.io/lut-match/showcase/): Silent 1280x720 film-lab walkthrough.
+- [GitHub Repository](https://github.com/Lumonopolis/lut-match): Source code, batch CLI, tests, and visual contact sheets.
+- [README (Raw Markdown)](https://raw.githubusercontent.com/Lumonopolis/lut-match/main/README.md): Overview and quickstart.
+- [Benchmarks (Raw Markdown)](https://raw.githubusercontent.com/Lumonopolis/lut-match/main/BENCHMARKS.md): Kodak-24 real-photo evaluation (including Kodak photos encoded as S-Log3), synthetic suite, rival comparison, and Python/TS parity.
+- [PyPI (`lut-match` v0.3.0)](https://pypi.org/project/lut-match/): `pip install lut-match`
+- [TypeScript core (`lut-match-core` v0.3.0)](https://github.com/Lumonopolis/lut-match/releases): Download `lut-match-core-0.3.0.tgz` from GitHub Releases (`npm` currently hosts `0.1.0`).
 
 ## Key Capabilities & Constraints
 
-- Content-invariant solver beats the no-op identity baseline even from 1 unrelated film still (`5.09` Balanced / `5.29` Creative vs `5.99` Identity on Kodak-24; `5.17` vs `6.00` IDT-only on real S-Log3-to-Look), and scales seamlessly to 3-5 pooled stills (`4.16` vs `7.19` Reinhard) and paired shots (`1.43`).
-- Strict `0.00%` monotonicity inversions on `srgb` and `rec709` working-space `.cube` LUTs via OKLab decomposition + cyclic PAVA projection, preserved through post-fit 3-way `ColoristTrim`.
-- Supports 6 Input Device Transforms: `srgb`, `rec709`, `apple-log`, `slog3`, `vlog`, and `clog3`.
-- Exports Adobe `.cube`, spec-exact Adobe Lightroom/ACR `.xmp` Creative Profiles, Level-8 HaldCLUT PNGs, and includes `lut-match batch` recursive folder grading.
-- Limitations: Global 3D LUTs cannot replicate spatial effects (film grain, halation, vignetting); baking wide-gamut Log IDTs introduces physically required negative off-diagonal matrix terms along extreme gamut edges.
+- Beats the no-op identity baseline even from one unrelated still (`5.09` Balanced / `5.29` Creative vs `5.99` Identity on Kodak-24; `5.17` vs `6.00` IDT-only on Kodak photos encoded as S-Log3), and scales to five pooled stills (`4.16` vs `7.19` Reinhard) and paired shots (`1.43`).
+- `0.00%` lattice inversions in `srgb` and `rec709` working space, preserved through post-fit 3-way trim.
+- Supports 6 camera Input Device Transforms: `srgb`, `rec709`, `apple-log`, `slog3`, `vlog`, and `clog3`.
+- Exports Adobe `.cube`, Adobe Lightroom/ACR `.xmp` Creative Profiles, Level-8 HaldCLUT PNGs, and includes `lut-match batch` recursive folder grading.
+- Limitations: Global 3D LUTs cannot replicate spatial effects (film grain, halation, vignetting); baking wide-gamut Log IDTs introduces physically expected negative off-diagonal matrix terms along extreme gamut edges.

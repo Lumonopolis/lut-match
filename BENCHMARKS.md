@@ -47,9 +47,9 @@ Both `Balanced` (`-15.0%` vs Identity) and `Creative` (`-11.7%` vs Identity) now
 | hm_mvgd_hm | 13.673 | 14.360 | 34.81° | 0.05297 | 5.4336% |
 | mkl_rgb | 13.834 | 16.169 | 35.85° | 0.02004 | 11.8536% |
 
-### Real Camera Sony S-Log3 → Graded Display Look (`src = S-Log3(A), ref = LUT_k(B) → held-out S-Log3(C)`, 90 trials)
+### Kodak photos encoded as S-Log3 → Graded Display Look (`src = S-Log3(A), ref = LUT_k(B) → held-out S-Log3(C)`, 90 trials)
 
-Single baked `33³` `.cube` LUT (`idt="slog3"`) evaluated directly on unseen Sony S-Log3 / S-Gamut3.Cine footage:
+We evaluated a single baked `33³` `.cube` LUT (`idt="slog3"`) on held-out Kodak photos converted to Sony S-Log3 / S-Gamut3.Cine:
 
 | Method | ΔE00 ↓ | Skin ΔE00 ↓ |
 | --- | ---: | ---: |

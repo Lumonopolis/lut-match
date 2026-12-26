@@ -891,7 +891,7 @@ export function Viewport({
       </div>
       <div className="transport" role="region" aria-label="Playback">
         {isVideo && <>
-          <button className="leader primary" id="play" aria-label={playing ? 'Pause video' : 'Play video'}
+          <button className="leader" id="play" aria-pressed={playing} aria-label={playing ? 'Pause video' : 'Play video'}
             disabled={!videoReady} title="Play or pause (Space)" onClick={togglePlay}>
             {playing ? <PauseIcon /> : <PlayIcon />}
           </button>

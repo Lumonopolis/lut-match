@@ -1,12 +1,19 @@
 # lut-match
 
-Fit smooth, zero-inversion Adobe `.cube` 3D LUTs (`17³` / `33³` / `65³`), Adobe Lightroom/ACR `.xmp` Creative Profiles, and HaldCLUT PNGs from film stills — with live 60 fps WebGL2 video grading, 3-way colorist trim wheels, interactive 3D RGB lattice scopes, and a Python batch CLI. Runs 100% locally. MIT.
+Match two cameras or transfer the color of up to five film stills to a clip. Preview the grade locally in WebGL2 and export a 3D LUT, a Lightroom profile or a HaldCLUT. Media stays on your device.
 
-**Try it:** [lumonopolis.github.io/lut-match](https://lumonopolis.github.io/lut-match/)
+[Open the Studio](https://lumonopolis.github.io/lut-match/) · [Watch the silent 24.2 s demo](docs/assets/lut-match-showcase.mp4)
 
-<p align="center">
-  <img src="docs/assets/hero-compare.png" alt="lut-match v0.2.0 real-use showcase: Sony S-Log3 to Kodak 2383 print, B-Cam to A-Cam shot match, single-still portrait grade with skin guard, 3D RGB lattice, and Rec.709 vectorscope" width="100%" />
-</p>
+[![Split wipe on the bridge clip with a seven-frame strength strip and vectorscope](qa/desktop-match.png)](docs/assets/lut-match-showcase.mp4)
+
+## Try a shot match
+
+1. Select **B-Cam Shift** with a single look active. The Studio selects **A-Cam Match**. If you already have a pool, select **A-Cam Match** and deselect the other looks.
+2. Drag the white wipe to compare the original and the match. Hold `\` for the source. Tap a frame in the strength strip to pick one of seven fitted grades, or drag between them.
+3. Open **Trim** and drag the midtones toward amber. Double-click a trackball to reset it. Select **3D Cube** and drag the lattice to inspect the transform.
+4. **Export** writes a `.cube` (17³, 33³ or 65³), Lightroom/ACR `.xmp`, HaldCLUT PNG or graded frame PNG. **Copy FFmpeg** copies the command for the current cube filename.
+
+For your own footage, use **Load** at the end of the Source strip. Scrub to a representative frame and select **Fit this frame**. Use **Add** on the Look strip to include your own stills. Swipe either strip sideways on a phone.
 
 ## Why it differs
 
@@ -14,14 +21,6 @@ Fit smooth, zero-inversion Adobe `.cube` 3D LUTs (`17³` / `33³` / `65³`), Ado
 - **Zero-inversion `.cube` + Lightroom `.xmp`:** Unlike pixel-only transfer (`color-matcher`), projects onto a `0.00%`-inversion 3D lattice in sRGB/Rec.709, protects skin tones along the OKLab skin-hue locus, and exports spec-exact `32³` DNG `RGBTable` `.xmp` Creative Profiles alongside `.cube` and Level-8 HaldCLUT PNGs.
 - **Live WebGL2 video grading & 3-way trim:** Drop any MP4/MOV/WebM clip or still into the browser Studio, scrub and re-fit from any frame, dial final taste with live `< 2 ms` 3-way Shadows/Midtones/Highlights wheels + primaries baked right into the LUT, and inspect live Vectorscope, Waveform, RGB Parade, and a rotatable 3D RGB Lattice.
 - **Pipeline-ready & deterministic:** Use default `srgb` after a DaVinci Resolve CST node, or bake `rec709`, `apple-log`, `slog3`, `vlog`, or `clog3` for monitors, OBS, and FFmpeg (`lut3d=file=grade.cube:interp=tetrahedral`). ~27 ms for `33³` in Node V8, zero neural weights, `< 2.2e-7` Python↔TS parity.
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/studio-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/studio-light.png" />
-    <img src="docs/assets/studio-dark.png" alt="lut-match Browser Studio grading live cinema video with split-wipe, 3-way trim tabs, and interactive 3D RGB lattice" width="100%" />
-  </picture>
-</p>
 
 ## Quickstart
 
@@ -55,12 +54,12 @@ const xmp = serializeXmpProfile(lut, { title: 'Cinema Print', group: 'lut-match'
 | Single still (`Balanced` / `Creative`) | **5.09** / **5.29** | 5.99 | 12.59 (`reinhard_lab`, 8.5% inv) | **0.00%** |
 | Real S-Log3 → Look (`Balanced` / `Creative`) | **5.17** / **5.40** | 6.00 | 12.63 (`reinhard_lab`) | — |
 
-Full tables, rival teardown, contact sheets, and 6-IDT + `.xmp` cross-codec parity: [BENCHMARKS.md](BENCHMARKS.md).
+See the [benchmarks and solver parity results](BENCHMARKS.md) or [reproduce the Studio checks and showcase](qa/README.md).
 
 ## Limits, attributions, and license
 
 Global 3D LUTs cannot reproduce spatial film effects (grain, halation, vignetting). Wide-gamut Log IDTs (`apple-log`, `slog3`, `vlog`, `clog3`) introduce physically expected negative off-diagonal matrix terms at extreme gamut edges.
 
-Built-in Studio demo footage is derived from the Blender Foundation open movie *Tears of Steel* (CC BY 3.0; see [web/public/samples/ATTRIBUTION.md](web/public/samples/ATTRIBUTION.md)).
+The Studio and showcase use graded excerpts from *Tears of Steel* by the Blender Foundation ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)). The B-camera color shift is simulated. See [sample credits and adaptations](web/public/samples/ATTRIBUTION.md). The Studio bundles [B612 and B612 Mono under the SIL Open Font License](web/public/fonts/b612-OFL.txt).
 
 MIT — [LICENSE](LICENSE).

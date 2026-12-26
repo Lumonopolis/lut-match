@@ -1,71 +1,1553 @@
 {
   "app": "lut-match-studio",
-  "route": "/",
   "tool": "playwright",
-  "server": "vite preview (terminated after capture)",
-  "viewports": [
+  "browser": "161.0.8219.4",
+  "route": "/lut-match/",
+  "flows": [
     {
-      "name": "desktop-dark",
-      "width": 1280,
-      "height": 900,
-      "scrollWidth": 1280,
-      "scrollHeight": 900,
-      "overflowX": false,
-      "visibleWordCount": 12,
-      "artworkPct": 39.4,
-      "minTouchHeightPx": 22
+      "name": "desktop",
+      "viewport": {
+        "width": 1280,
+        "height": 900
+      },
+      "dpr": 1,
+      "input": "mouse, keyboard and file drop",
+      "status": "pass",
+      "steps": [
+        {
+          "action": "Open Bridge Clip on Steel Noir",
+          "assertions": [
+            "WebGL2 preview",
+            "33\u00b3 balanced LUT",
+            "Zero inversions",
+            "Credit visible",
+            "Reachable controls"
+          ],
+          "status": "pass",
+          "fixtureSecond": 1.6
+        },
+        {
+          "action": "Export initial at 17\u00b3, 33\u00b3 and 65\u00b3",
+          "assertions": [
+            "CUBE dimensions",
+            "Embedded XMP RGB table",
+            "512\u00d7512 HALD PNG",
+            "Clipboard FFmpeg command",
+            "Saved filename"
+          ],
+          "status": "pass",
+          "frame": false
+        },
+        {
+          "action": "Use both quick exports and pull the paused Bridge frame",
+          "assertions": [
+            "Busy countdown and disabled export during fit",
+            "Quick CUBE and XMP match the desk",
+            "Frame PNG at 1.600 seconds"
+          ],
+          "status": "pass"
+        },
+        {
+          "action": "Bypass, restore and move the wipe",
+          "assertions": [
+            "Bypass changes pixels",
+            "Wipe drags and steps",
+            "Seven distinct graded cinex frames"
+          ],
+          "status": "pass"
+        },
+        {
+          "action": "Export pool at 17\u00b3, 33\u00b3 and 65\u00b3",
+          "assertions": [
+            "CUBE dimensions",
+            "Embedded XMP RGB table",
+            "512\u00d7512 HALD PNG",
+            "Clipboard FFmpeg command",
+            "Saved filename"
+          ],
+          "status": "pass",
+          "frame": false
+        },
+        {
+          "action": "Pool three references, switch to B-Cam, add A-Cam and release the pool",
+          "assertions": [
+            "Pool survives source change",
+            "Only A-Cam remains and is visible"
+          ],
+          "status": "pass"
+        },
+        {
+          "action": "Export paired at 17\u00b3, 33\u00b3 and 65\u00b3",
+          "assertions": [
+            "CUBE dimensions",
+            "Embedded XMP RGB table",
+            "512\u00d7512 HALD PNG",
+            "Clipboard FFmpeg command",
+            "Saved filename"
+          ],
+          "status": "pass",
+          "frame": true
+        },
+        {
+          "action": "Export trim at 17\u00b3, 33\u00b3 and 65\u00b3",
+          "assertions": [
+            "CUBE dimensions",
+            "Embedded XMP RGB table",
+            "512\u00d7512 HALD PNG",
+            "Clipboard FFmpeg command",
+            "Saved filename"
+          ],
+          "status": "pass",
+          "frame": true
+        },
+        {
+          "action": "Move and reset all three trackballs and six trim tablets",
+          "assertions": [
+            "Three tint pairs return to zero",
+            "Keyboard steps",
+            "Reset disabled when neutral"
+          ],
+          "status": "pass",
+          "fixture": {
+            "midTint": [
+              0.005,
+              0.005
+            ],
+            "exposure": 0.02
+          }
+        },
+        {
+          "action": "Re-fit Bridge at 1.600 s, play, scrub, nudge and loop",
+          "assertions": [
+            "Re-fit CUBE changed",
+            "Time advances",
+            "Black paused and white playing leaders",
+            "Pointer and keyboard seeking",
+            "Loop toggles"
+          ],
+          "status": "pass"
+        },
+        {
+          "action": "Switch through four sources, six IDTs and both transfer modes",
+          "assertions": [
+            "Single-look automatic pairing",
+            "S-Log3 recommends Kodak",
+            "Escape returns focus"
+          ],
+          "status": "pass"
+        },
+        {
+          "action": "Tap, drag and reset Strength, then edit four Match tablets",
+          "assertions": [
+            "50% middle frame",
+            "End reaches 100%",
+            "0.01 increments",
+            "Bipolar shadows restored"
+          ],
+          "status": "pass"
+        },
+        {
+          "action": "Hide and show scopes, then rotate 3D Cube",
+          "assertions": [
+            "Four distinct traces",
+            "Lattice redraws",
+            "Inversion readout"
+          ],
+          "status": "pass"
+        },
+        {
+          "action": "Reject damaged source and look, load stills, pool five and import a video",
+          "assertions": [
+            "Prior grade survives both errors",
+            "Custom references",
+            "Local MP4 decodes"
+          ],
+          "status": "pass",
+          "stillInput": "file drop"
+        }
+      ]
     },
     {
-      "name": "desktop-light",
-      "width": 1280,
-      "height": 900,
-      "scrollWidth": 1280,
-      "scrollHeight": 900,
-      "overflowX": false,
-      "visibleWordCount": 12,
-      "artworkPct": 39.4,
-      "minTouchHeightPx": 22
-    },
-    {
-      "name": "mobile-dark",
-      "width": 390,
-      "height": 844,
-      "scrollWidth": 390,
-      "scrollHeight": 844,
-      "overflowX": false,
-      "visibleWordCount": 4,
-      "artworkPct": 64.4,
-      "minTouchHeightPx": 40
+      "name": "mobile",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "dpr": 3,
+      "input": "touch and keyboard",
+      "status": "pass",
+      "steps": [
+        {
+          "action": "Open Bridge Clip on Steel Noir",
+          "assertions": [
+            "WebGL2 preview",
+            "33\u00b3 balanced LUT",
+            "Zero inversions",
+            "Credit visible",
+            "Reachable controls"
+          ],
+          "status": "pass",
+          "fixtureSecond": 1.6
+        },
+        {
+          "action": "Export initial at 17\u00b3, 33\u00b3 and 65\u00b3",
+          "assertions": [
+            "CUBE dimensions",
+            "Embedded XMP RGB table",
+            "512\u00d7512 HALD PNG",
+            "Clipboard FFmpeg command",
+            "Saved filename"
+          ],
+          "status": "pass",
+          "frame": false
+        },
+        {
+          "action": "Use both quick exports and pull the paused Bridge frame",
+          "assertions": [
+            "Busy countdown and disabled export during fit",
+            "Quick CUBE and XMP match the desk",
+            "Frame PNG at 1.600 seconds"
+          ],
+          "status": "pass"
+        },
+        {
+          "action": "Bypass, restore and move the wipe",
+          "assertions": [
+            "Bypass changes pixels",
+            "Wipe drags and steps",
+            "Seven distinct graded cinex frames"
+          ],
+          "status": "pass"
+        },
+        {
+          "action": "Export pool at 17\u00b3, 33\u00b3 and 65\u00b3",
+          "assertions": [
+            "CUBE dimensions",
+            "Embedded XMP RGB table",
+            "512\u00d7512 HALD PNG",
+            "Clipboard FFmpeg command",
+            "Saved filename"
+          ],
+          "status": "pass",
+          "frame": false
+        },
+        {
+          "action": "Pool three references, switch to B-Cam, add A-Cam and release the pool",
+          "assertions": [
+            "Pool survives source change",
+            "Only A-Cam remains and is visible"
+          ],
+          "status": "pass"
+        },
+        {
+          "action": "Export paired at 17\u00b3, 33\u00b3 and 65\u00b3",
+          "assertions": [
+            "CUBE dimensions",
+            "Embedded XMP RGB table",
+            "512\u00d7512 HALD PNG",
+            "Clipboard FFmpeg command",
+            "Saved filename"
+          ],
+          "status": "pass",
+          "frame": true
+        },
+        {
+          "action": "Export trim at 17\u00b3, 33\u00b3 and 65\u00b3",
+          "assertions": [
+            "CUBE dimensions",
+            "Embedded XMP RGB table",
+            "512\u00d7512 HALD PNG",
+            "Clipboard FFmpeg command",
+            "Saved filename"
+          ],
+          "status": "pass",
+          "frame": true
+        },
+        {
+          "action": "Move and reset all three trackballs and six trim tablets",
+          "assertions": [
+            "Three tint pairs return to zero",
+            "Keyboard steps",
+            "Reset disabled when neutral"
+          ],
+          "status": "pass",
+          "fixture": {
+            "midTint": [
+              0.005,
+              0.005
+            ],
+            "exposure": 0.02
+          }
+        },
+        {
+          "action": "Re-fit Bridge at 1.600 s, play, scrub, nudge and loop",
+          "assertions": [
+            "Re-fit CUBE changed",
+            "Time advances",
+            "Black paused and white playing leaders",
+            "Pointer and keyboard seeking",
+            "Loop toggles"
+          ],
+          "status": "pass"
+        },
+        {
+          "action": "Switch through four sources, six IDTs and both transfer modes",
+          "assertions": [
+            "Single-look automatic pairing",
+            "S-Log3 recommends Kodak",
+            "Escape returns focus"
+          ],
+          "status": "pass"
+        },
+        {
+          "action": "Tap, drag and reset Strength, then edit four Match tablets",
+          "assertions": [
+            "50% middle frame",
+            "End reaches 100%",
+            "0.01 increments",
+            "Bipolar shadows restored"
+          ],
+          "status": "pass"
+        },
+        {
+          "action": "Hide and show scopes, then rotate 3D Cube",
+          "assertions": [
+            "Four distinct traces",
+            "Lattice redraws",
+            "Inversion readout"
+          ],
+          "status": "pass"
+        },
+        {
+          "action": "Reject damaged source and look, load stills, pool five and import a video",
+          "assertions": [
+            "Prior grade survives both errors",
+            "Custom references",
+            "Local MP4 decodes"
+          ],
+          "status": "pass",
+          "stillInput": "file picker"
+        }
+      ]
     }
   ],
-  "steps": [
-    {
-      "viewport": "desktop-dark-1280x900",
-      "action": "Initial load on Portrait + Kodak 2383 Warm (Balanced, Scopes collapsed)",
-      "assertion": "words=12, canvas=550x826 (39.4% vp), overflowX=false",
-      "passed": true,
-      "screenshot": "qa/desktop-dark.png"
+  "desktop": {
+    "initial": {
+      "ready": true,
+      "revision": 1,
+      "source": "src-cinema-video",
+      "references": [
+        "ref-steel-noir"
+      ],
+      "idt": "srgb",
+      "mode": "balanced",
+      "gridSize": 33,
+      "strength": 1,
+      "trim": {},
+      "splitPos": 0.5,
+      "inversionCount": 0,
+      "fitMs": 176.69999980926514,
+      "cinexReady": true
     },
-    {
-      "viewport": "desktop-dark-1280x900",
-      "action": "Eye original toggle, Split on/off toggle, docked right-rail Scopes cycle, Refine bipolar Shadows (0%), LUT IDT switch & real .cube + HaldCLUT PNG downloads",
-      "assertion": "shadows='0%', meta='0 inversions', cubeValid=true, haldPngValid=true",
-      "passed": true
+    "layouts": {
+      "match": {
+        "width": 1280,
+        "height": 900,
+        "sizes": {
+          "bypass": [
+            85,
+            34
+          ],
+          "wipe": [
+            63,
+            34
+          ],
+          "scopes": [
+            82,
+            34
+          ],
+          "quick-xmp": [
+            63,
+            34
+          ],
+          "quick-cube": [
+            102,
+            34
+          ],
+          "Before and after split": [
+            876,
+            366
+          ],
+          "play": [
+            44,
+            34
+          ],
+          "loop": [
+            36,
+            34
+          ],
+          "scrub": [
+            486,
+            44
+          ],
+          "fit": [
+            148,
+            34
+          ],
+          "source-src-cinema-video": [
+            96,
+            74
+          ],
+          "source-src-cinema-portrait": [
+            96,
+            74
+          ],
+          "source-src-slog3-bridge": [
+            96,
+            74
+          ],
+          "source-src-bcam-bridge": [
+            96,
+            74
+          ],
+          "load-source": [
+            96,
+            74
+          ],
+          "look-ref-steel-noir": [
+            104,
+            81
+          ],
+          "look-ref-kodak-2383-cinema": [
+            104,
+            81
+          ],
+          "look-ref-golden-cinema": [
+            104,
+            81
+          ],
+          "look-ref-tungsten-lab": [
+            104,
+            81
+          ],
+          "look-ref-acam-bridge": [
+            104,
+            81
+          ],
+          "add-look": [
+            104,
+            81
+          ],
+          "tab-match": [
+            94,
+            34
+          ],
+          "tab-trim": [
+            94,
+            34
+          ],
+          "tab-export": [
+            94,
+            34
+          ],
+          "mode-balanced": [
+            145,
+            34
+          ],
+          "mode-creative": [
+            145,
+            34
+          ],
+          "idt": [
+            296,
+            34
+          ],
+          "strength": [
+            296,
+            75
+          ],
+          "slider-skin": [
+            296,
+            44
+          ],
+          "slider-rolloff": [
+            296,
+            44
+          ],
+          "slider-shadow": [
+            296,
+            44
+          ],
+          "slider-smooth": [
+            296,
+            44
+          ],
+          "mode-vectorscope": [
+            79,
+            32
+          ],
+          "mode-waveform": [
+            62,
+            32
+          ],
+          "mode-parade": [
+            50,
+            32
+          ],
+          "mode-cube3d": [
+            89,
+            32
+          ]
+        },
+        "blocked": [],
+        "clipped": []
+      },
+      "export": {
+        "width": 1280,
+        "height": 900,
+        "sizes": {
+          "bypass": [
+            85,
+            34
+          ],
+          "wipe": [
+            63,
+            34
+          ],
+          "scopes": [
+            82,
+            34
+          ],
+          "quick-xmp": [
+            63,
+            34
+          ],
+          "quick-cube": [
+            102,
+            34
+          ],
+          "Before and after split": [
+            876,
+            366
+          ],
+          "play": [
+            44,
+            34
+          ],
+          "loop": [
+            36,
+            34
+          ],
+          "scrub": [
+            486,
+            44
+          ],
+          "fit": [
+            148,
+            34
+          ],
+          "source-src-cinema-video": [
+            96,
+            74
+          ],
+          "source-src-cinema-portrait": [
+            96,
+            74
+          ],
+          "source-src-slog3-bridge": [
+            96,
+            74
+          ],
+          "source-src-bcam-bridge": [
+            96,
+            74
+          ],
+          "load-source": [
+            96,
+            74
+          ],
+          "look-ref-steel-noir": [
+            104,
+            81
+          ],
+          "look-ref-kodak-2383-cinema": [
+            104,
+            81
+          ],
+          "look-ref-golden-cinema": [
+            104,
+            81
+          ],
+          "look-ref-tungsten-lab": [
+            104,
+            81
+          ],
+          "look-ref-acam-bridge": [
+            104,
+            81
+          ],
+          "add-look": [
+            104,
+            81
+          ],
+          "tab-match": [
+            94,
+            34
+          ],
+          "tab-trim": [
+            94,
+            34
+          ],
+          "tab-export": [
+            94,
+            34
+          ],
+          "grid-17": [
+            94,
+            34
+          ],
+          "grid-33": [
+            94,
+            34
+          ],
+          "grid-65": [
+            94,
+            34
+          ],
+          "exp-cube": [
+            107,
+            34
+          ],
+          "exp-xmp": [
+            182,
+            34
+          ],
+          "exp-hald": [
+            107,
+            34
+          ],
+          "exp-frame": [
+            182,
+            34
+          ],
+          "copy-ffmpeg": [
+            296,
+            34
+          ],
+          "mode-vectorscope": [
+            79,
+            32
+          ],
+          "mode-waveform": [
+            62,
+            32
+          ],
+          "mode-parade": [
+            50,
+            32
+          ],
+          "mode-cube3d": [
+            89,
+            32
+          ]
+        },
+        "blocked": [],
+        "clipped": []
+      },
+      "trim": {
+        "width": 1280,
+        "height": 900,
+        "sizes": {
+          "bypass": [
+            85,
+            34
+          ],
+          "wipe": [
+            63,
+            34
+          ],
+          "scopes": [
+            82,
+            34
+          ],
+          "quick-xmp": [
+            63,
+            34
+          ],
+          "quick-cube": [
+            102,
+            34
+          ],
+          "Before and after split": [
+            878,
+            366
+          ],
+          "source-src-cinema-video": [
+            96,
+            74
+          ],
+          "source-src-cinema-portrait": [
+            96,
+            74
+          ],
+          "source-src-slog3-bridge": [
+            96,
+            74
+          ],
+          "source-src-bcam-bridge": [
+            96,
+            74
+          ],
+          "load-source": [
+            96,
+            74
+          ],
+          "look-ref-steel-noir": [
+            104,
+            81
+          ],
+          "look-ref-kodak-2383-cinema": [
+            104,
+            81
+          ],
+          "look-ref-golden-cinema": [
+            104,
+            81
+          ],
+          "look-ref-tungsten-lab": [
+            104,
+            81
+          ],
+          "look-ref-acam-bridge": [
+            104,
+            81
+          ],
+          "add-look": [
+            104,
+            81
+          ],
+          "tab-match": [
+            94,
+            34
+          ],
+          "tab-trim": [
+            94,
+            34
+          ],
+          "tab-export": [
+            94,
+            34
+          ],
+          "Reset colorist trim": [
+            72,
+            34
+          ],
+          "wheel-shadows": [
+            92,
+            92
+          ],
+          "wheel-midtones": [
+            92,
+            92
+          ],
+          "wheel-highlights": [
+            92,
+            92
+          ],
+          "trim-exposure": [
+            296,
+            44
+          ],
+          "trim-contrast": [
+            296,
+            44
+          ],
+          "trim-temp": [
+            296,
+            44
+          ],
+          "trim-tint": [
+            296,
+            44
+          ],
+          "trim-sat": [
+            296,
+            44
+          ],
+          "trim-hue": [
+            296,
+            44
+          ],
+          "mode-vectorscope": [
+            79,
+            32
+          ],
+          "mode-waveform": [
+            62,
+            32
+          ],
+          "mode-parade": [
+            50,
+            32
+          ],
+          "mode-cube3d": [
+            89,
+            32
+          ]
+        },
+        "blocked": [],
+        "clipped": []
+      }
     },
-    {
-      "viewport": "desktop-light-1280x900",
-      "action": "Light theme load, docked Scopes & Refine expand",
-      "assertion": "words=12, overflowX=false",
-      "passed": true,
-      "screenshot": "qa/desktop-light.png"
+    "screenshots": [
+      "desktop-match.png",
+      "desktop-pool.png",
+      "desktop-trim.png",
+      "desktop-export.png",
+      "desktop-drop.png"
+    ],
+    "errors": []
+  },
+  "downloads": {
+    "initial-17-cube": {
+      "file": "lut-match-17-srgb.cube",
+      "bytes": 132730,
+      "sha256": "f88cbe3629d346dfbe174d288add7389f9c0f3c89de2db1dd4a4fc8ba0bee2b9"
     },
-    {
-      "viewport": "mobile-dark-390x844",
-      "action": "Initial load (active Source thumbnail dock), Source sheet Escape dismiss, Adjust sheet (no duplicate mode toggle), mobile Scopes drawer",
-      "assertion": "words=4, canvas=376x564 (64.4% vp), minTouch=40px, overflowX=false",
-      "passed": true,
-      "screenshot": "qa/mobile-dark.png"
+    "initial-17-xmp": {
+      "file": "lut-match-17-srgb.xmp",
+      "bytes": 260411,
+      "sha256": "2d7ad176678e7d1cac60b656af2cd0e2a1442b14df81404bdf24b5672228611b"
+    },
+    "initial-17-hald": {
+      "file": "lut-match-hald8-srgb.png",
+      "bytes": 375965,
+      "sha256": "15c8cc294a62bab20cf8c4eca72b46c3596dad960aa641f558b6b468dd8423fe"
+    },
+    "initial-17-ffmpeg": {
+      "file": "clipboard",
+      "bytes": 99,
+      "sha256": "7625691e14428a63ab13b52d4d32a76046cf744bb2c69d5086af0a90658263ff"
+    },
+    "initial-65-cube": {
+      "file": "lut-match-65-srgb.cube",
+      "bytes": 7414954,
+      "sha256": "a1d9af6b68776ec9442f293b239e34188c44a304d24acee1178c7c44299006ee"
+    },
+    "initial-65-xmp": {
+      "file": "lut-match-65-srgb.xmp",
+      "bytes": 260509,
+      "sha256": "36580c07cd4860b739dca6da1e193c3f72f0dbfdd2bef970ea91407cf308b873"
+    },
+    "initial-65-hald": {
+      "file": "lut-match-hald8-srgb.png",
+      "bytes": 389032,
+      "sha256": "916f2be31233d2c38344ca9b6878961322d63f27eba287254f5fab7c5b0781ee"
+    },
+    "initial-65-ffmpeg": {
+      "file": "clipboard",
+      "bytes": 99,
+      "sha256": "38b3665f91286d009dd6ac5289ece5f8cca3fec0b9538c00ee228c8d12372124"
+    },
+    "initial-33-cube": {
+      "file": "lut-match-33-srgb.cube",
+      "bytes": 970378,
+      "sha256": "c13a6a66a7f33143cc878fd186701a72f6c8f448e26d864397f6fbad15a05a44"
+    },
+    "initial-33-xmp": {
+      "file": "lut-match-33-srgb.xmp",
+      "bytes": 260545,
+      "sha256": "c14572a5a8c0e67884bacb70866f12d5e71f6266693b5d588724c0ac252d5e37"
+    },
+    "initial-33-hald": {
+      "file": "lut-match-hald8-srgb.png",
+      "bytes": 384159,
+      "sha256": "00c036ef3e6ceb1042208f7d34544b7dc7690a25bcffb39560d2437782c26340"
+    },
+    "initial-33-ffmpeg": {
+      "file": "clipboard",
+      "bytes": 99,
+      "sha256": "c15dee85101b3cea2e64ac1e5be98959c326e5a12be6271a9f6536a80a11f6f8"
+    },
+    "bridge-33-frame": {
+      "file": "graded-src-cinema-video.png",
+      "bytes": 762133,
+      "sha256": "8b99ccdb57f20914424b660231641193415fd231b0fc739a100e829ed739cc78"
+    },
+    "pool-17-cube": {
+      "file": "lut-match-17-srgb.cube",
+      "bytes": 132730,
+      "sha256": "be5575ffbf79b9da20b510fa30cd64e12f82636e983ceb95ef373ec8102bcfd5"
+    },
+    "pool-17-xmp": {
+      "file": "lut-match-17-srgb.xmp",
+      "bytes": 235405,
+      "sha256": "d83002dc6c1265c70f31eb6de5cff116c5ad76af73ec914a979006a545a70ae8"
+    },
+    "pool-17-hald": {
+      "file": "lut-match-hald8-srgb.png",
+      "bytes": 161615,
+      "sha256": "aaaad7ccdf20d2c2b0c0afde2fd39ce4bcfc67e3e486a88a342d0897d37f24cf"
+    },
+    "pool-17-ffmpeg": {
+      "file": "clipboard",
+      "bytes": 99,
+      "sha256": "7625691e14428a63ab13b52d4d32a76046cf744bb2c69d5086af0a90658263ff"
+    },
+    "pool-65-cube": {
+      "file": "lut-match-65-srgb.cube",
+      "bytes": 7414954,
+      "sha256": "5dbc2a16ec0939788185c1417843dd917e36ae145bc687e3388cb18b5591986a"
+    },
+    "pool-65-xmp": {
+      "file": "lut-match-65-srgb.xmp",
+      "bytes": 234007,
+      "sha256": "60d79f62c6d03404938e0a1672cd2b3f290067a456341f74d25c955394a91a23"
+    },
+    "pool-65-hald": {
+      "file": "lut-match-hald8-srgb.png",
+      "bytes": 179670,
+      "sha256": "0dd9ab1afd8308751f4e3f71fb178edecac91007b35557c7e2ce9f0fdafca1e6"
+    },
+    "pool-65-ffmpeg": {
+      "file": "clipboard",
+      "bytes": 99,
+      "sha256": "38b3665f91286d009dd6ac5289ece5f8cca3fec0b9538c00ee228c8d12372124"
+    },
+    "pool-33-cube": {
+      "file": "lut-match-33-srgb.cube",
+      "bytes": 970378,
+      "sha256": "99e94568434710d1549d7c3b6c02c6f44b91a81951e680fe68d3c72f4388f912"
+    },
+    "pool-33-xmp": {
+      "file": "lut-match-33-srgb.xmp",
+      "bytes": 234400,
+      "sha256": "97f37203f347bf3fae17d89e4b5a9e329d33838df71e149cad804b926757cf75"
+    },
+    "pool-33-hald": {
+      "file": "lut-match-hald8-srgb.png",
+      "bytes": 173721,
+      "sha256": "ed5aa7e369d5294f726714c28171f6ef15df93f632d789c55cdef1dcdaf28eaa"
+    },
+    "pool-33-ffmpeg": {
+      "file": "clipboard",
+      "bytes": 99,
+      "sha256": "c15dee85101b3cea2e64ac1e5be98959c326e5a12be6271a9f6536a80a11f6f8"
+    },
+    "paired-17-cube": {
+      "file": "lut-match-17-srgb.cube",
+      "bytes": 132730,
+      "sha256": "558db573697098aca2a5f9d56b1cb584b247b12e66ec1039011b4d2d4ac9112b"
+    },
+    "paired-17-xmp": {
+      "file": "lut-match-17-srgb.xmp",
+      "bytes": 257357,
+      "sha256": "abaafa6e687e5e0946954553a0e060678d38778501d2bd75e43cc2a75ed35297"
+    },
+    "paired-17-hald": {
+      "file": "lut-match-hald8-srgb.png",
+      "bytes": 368434,
+      "sha256": "3967b7d394178bcdafe66dadd257db4c126bc9d8557c91ae6664394793f71205"
+    },
+    "paired-17-ffmpeg": {
+      "file": "clipboard",
+      "bytes": 99,
+      "sha256": "7625691e14428a63ab13b52d4d32a76046cf744bb2c69d5086af0a90658263ff"
+    },
+    "paired-65-cube": {
+      "file": "lut-match-65-srgb.cube",
+      "bytes": 7414954,
+      "sha256": "004ba70a003f05ac6850f52faa7bbff7847fd05e653b777b05f56c7624ac076c"
+    },
+    "paired-65-xmp": {
+      "file": "lut-match-65-srgb.xmp",
+      "bytes": 250354,
+      "sha256": "e0cc06440d3516321716729e1e672601b2965128d7d3a93dd0e6e405a5b51caf"
+    },
+    "paired-65-hald": {
+      "file": "lut-match-hald8-srgb.png",
+      "bytes": 413710,
+      "sha256": "22013c2396a594fb4e714026b93b96f65295923306f1a80fa015b9c9228fbf2a"
+    },
+    "paired-65-ffmpeg": {
+      "file": "clipboard",
+      "bytes": 99,
+      "sha256": "38b3665f91286d009dd6ac5289ece5f8cca3fec0b9538c00ee228c8d12372124"
+    },
+    "paired-33-cube": {
+      "file": "lut-match-33-srgb.cube",
+      "bytes": 970378,
+      "sha256": "8b041feaff7663b4703de0b85db854abdf088089fa022e3df1a7c3646ef14640"
+    },
+    "paired-33-xmp": {
+      "file": "lut-match-33-srgb.xmp",
+      "bytes": 254800,
+      "sha256": "0a9612c47a82ee05415bf87543f84515d0eb41dd08ab54b65ec64e5558b3837f"
+    },
+    "paired-33-hald": {
+      "file": "lut-match-hald8-srgb.png",
+      "bytes": 398713,
+      "sha256": "8fbc934c54a00c4e4c581f0840c1a05bd11494a879e740adcfbafff1f259c3a5"
+    },
+    "paired-33-ffmpeg": {
+      "file": "clipboard",
+      "bytes": 99,
+      "sha256": "c15dee85101b3cea2e64ac1e5be98959c326e5a12be6271a9f6536a80a11f6f8"
+    },
+    "paired-33-frame": {
+      "file": "graded-src-bcam-bridge.png",
+      "bytes": 804326,
+      "sha256": "f2c8d8a8a4227a639254231d59b8640f2ef079ed8cfc7303fab5de2d00990f34"
+    },
+    "trim-17-cube": {
+      "file": "lut-match-17-srgb.cube",
+      "bytes": 132730,
+      "sha256": "58f8162748f2311ba6b0712f58a9450f05bb2d2e5d308f610136a556ae28e8eb"
+    },
+    "trim-17-xmp": {
+      "file": "lut-match-17-srgb.xmp",
+      "bytes": 252645,
+      "sha256": "0cdb9c8e48a4f34c289dce56e5f9a5d97ffc0a8398dd9e45916112216b56c43c"
+    },
+    "trim-17-hald": {
+      "file": "lut-match-hald8-srgb.png",
+      "bytes": 367704,
+      "sha256": "44c02877f75c0db04386706c5c4a6be6db41a66cec2b62a5c289b72c4af9c72c"
+    },
+    "trim-17-ffmpeg": {
+      "file": "clipboard",
+      "bytes": 99,
+      "sha256": "7625691e14428a63ab13b52d4d32a76046cf744bb2c69d5086af0a90658263ff"
+    },
+    "trim-65-cube": {
+      "file": "lut-match-65-srgb.cube",
+      "bytes": 7414954,
+      "sha256": "58480e332031b07a94f68478862a7bc4b20a1f8512733444ad2bedd1fdd3377e"
+    },
+    "trim-65-xmp": {
+      "file": "lut-match-65-srgb.xmp",
+      "bytes": 248005,
+      "sha256": "73175c035f87053fb7f6951c09d74ec6085b82150594d3f00fd0fdae81d3bb29"
+    },
+    "trim-65-hald": {
+      "file": "lut-match-hald8-srgb.png",
+      "bytes": 406786,
+      "sha256": "25f5a64039173acdb87788beae7b492db9959de6a7ce09600ed6c0a907b6eab7"
+    },
+    "trim-65-ffmpeg": {
+      "file": "clipboard",
+      "bytes": 99,
+      "sha256": "38b3665f91286d009dd6ac5289ece5f8cca3fec0b9538c00ee228c8d12372124"
+    },
+    "trim-33-cube": {
+      "file": "lut-match-33-srgb.cube",
+      "bytes": 970378,
+      "sha256": "e707bd85ec6d2b261ba9df4d9695d7d99a2db4c3805fa737a785017eb9b388ad"
+    },
+    "trim-33-xmp": {
+      "file": "lut-match-33-srgb.xmp",
+      "bytes": 249825,
+      "sha256": "d665bfcff8aba61858c818144a665a81f39772c5a5bbc8fe752d90ed08bad02e"
+    },
+    "trim-33-hald": {
+      "file": "lut-match-hald8-srgb.png",
+      "bytes": 394691,
+      "sha256": "b18afca96d794ad0da472a9bddb020233ab47e73d436808be71f8ea66971c939"
+    },
+    "trim-33-ffmpeg": {
+      "file": "clipboard",
+      "bytes": 99,
+      "sha256": "c15dee85101b3cea2e64ac1e5be98959c326e5a12be6271a9f6536a80a11f6f8"
+    },
+    "trim-33-frame": {
+      "file": "graded-src-bcam-bridge.png",
+      "bytes": 805608,
+      "sha256": "61e7c71ceb801c5de93ea9016e68170eacb6619888716b41d5b911a2b4107d82"
+    },
+    "refit-33-cube": {
+      "file": "lut-match-33-srgb.cube",
+      "bytes": 970378,
+      "sha256": "9213e92e4c1c2e7479dc248863af437a6600ccb0e14cd9b39aa97aeeaf88b384"
     }
-  ],
-  "consoleErrors": []
+  },
+  "mobile": {
+    "initial": {
+      "ready": true,
+      "revision": 1,
+      "source": "src-cinema-video",
+      "references": [
+        "ref-steel-noir"
+      ],
+      "idt": "srgb",
+      "mode": "balanced",
+      "gridSize": 33,
+      "strength": 1,
+      "trim": {},
+      "splitPos": 0.5,
+      "inversionCount": 0,
+      "fitMs": 60.10000014305115,
+      "cinexReady": true
+    },
+    "layouts": {
+      "match": {
+        "width": 390,
+        "height": 1630,
+        "sizes": {
+          "bypass": [
+            84,
+            44
+          ],
+          "wipe": [
+            84,
+            44
+          ],
+          "scopes": [
+            84,
+            44
+          ],
+          "quick-xmp": [
+            84,
+            44
+          ],
+          "quick-cube": [
+            98,
+            44
+          ],
+          "Before and after split": [
+            354,
+            147
+          ],
+          "play": [
+            44,
+            44
+          ],
+          "loop": [
+            44,
+            44
+          ],
+          "scrub": [
+            354,
+            44
+          ],
+          "fit": [
+            106,
+            44
+          ],
+          "source-src-cinema-video": [
+            96,
+            74
+          ],
+          "source-src-cinema-portrait": [
+            96,
+            74
+          ],
+          "source-src-slog3-bridge": [
+            96,
+            74
+          ],
+          "source-src-bcam-bridge": [
+            96,
+            74
+          ],
+          "load-source": [
+            96,
+            74
+          ],
+          "look-ref-steel-noir": [
+            104,
+            81
+          ],
+          "look-ref-kodak-2383-cinema": [
+            104,
+            81
+          ],
+          "look-ref-golden-cinema": [
+            104,
+            81
+          ],
+          "look-ref-tungsten-lab": [
+            104,
+            81
+          ],
+          "look-ref-acam-bridge": [
+            104,
+            81
+          ],
+          "add-look": [
+            104,
+            81
+          ],
+          "tab-match": [
+            104,
+            44
+          ],
+          "tab-trim": [
+            104,
+            44
+          ],
+          "tab-export": [
+            104,
+            44
+          ],
+          "mode-balanced": [
+            160,
+            44
+          ],
+          "mode-creative": [
+            160,
+            44
+          ],
+          "idt": [
+            326,
+            44
+          ],
+          "strength": [
+            326,
+            75
+          ],
+          "slider-skin": [
+            326,
+            44
+          ],
+          "slider-rolloff": [
+            326,
+            44
+          ],
+          "slider-shadow": [
+            326,
+            44
+          ],
+          "slider-smooth": [
+            326,
+            44
+          ],
+          "mode-vectorscope": [
+            87,
+            44
+          ],
+          "mode-waveform": [
+            68,
+            44
+          ],
+          "mode-parade": [
+            56,
+            44
+          ],
+          "mode-cube3d": [
+            98,
+            44
+          ]
+        },
+        "blocked": [],
+        "clipped": []
+      },
+      "export": {
+        "width": 390,
+        "height": 1495,
+        "sizes": {
+          "bypass": [
+            84,
+            44
+          ],
+          "wipe": [
+            84,
+            44
+          ],
+          "scopes": [
+            84,
+            44
+          ],
+          "quick-xmp": [
+            84,
+            44
+          ],
+          "quick-cube": [
+            98,
+            44
+          ],
+          "Before and after split": [
+            354,
+            147
+          ],
+          "play": [
+            44,
+            44
+          ],
+          "loop": [
+            44,
+            44
+          ],
+          "scrub": [
+            354,
+            44
+          ],
+          "fit": [
+            106,
+            44
+          ],
+          "source-src-cinema-video": [
+            96,
+            74
+          ],
+          "source-src-cinema-portrait": [
+            96,
+            74
+          ],
+          "source-src-slog3-bridge": [
+            96,
+            74
+          ],
+          "source-src-bcam-bridge": [
+            96,
+            74
+          ],
+          "load-source": [
+            96,
+            74
+          ],
+          "look-ref-steel-noir": [
+            104,
+            81
+          ],
+          "look-ref-kodak-2383-cinema": [
+            104,
+            81
+          ],
+          "look-ref-golden-cinema": [
+            104,
+            81
+          ],
+          "look-ref-tungsten-lab": [
+            104,
+            81
+          ],
+          "look-ref-acam-bridge": [
+            104,
+            81
+          ],
+          "add-look": [
+            104,
+            81
+          ],
+          "tab-match": [
+            104,
+            44
+          ],
+          "tab-trim": [
+            104,
+            44
+          ],
+          "tab-export": [
+            104,
+            44
+          ],
+          "grid-17": [
+            104,
+            44
+          ],
+          "grid-33": [
+            104,
+            44
+          ],
+          "grid-65": [
+            104,
+            44
+          ],
+          "exp-cube": [
+            118,
+            44
+          ],
+          "exp-xmp": [
+            201,
+            44
+          ],
+          "exp-hald": [
+            118,
+            44
+          ],
+          "exp-frame": [
+            201,
+            44
+          ],
+          "copy-ffmpeg": [
+            326,
+            44
+          ],
+          "mode-vectorscope": [
+            87,
+            44
+          ],
+          "mode-waveform": [
+            68,
+            44
+          ],
+          "mode-parade": [
+            56,
+            44
+          ],
+          "mode-cube3d": [
+            98,
+            44
+          ]
+        },
+        "blocked": [],
+        "clipped": []
+      },
+      "trim": {
+        "width": 390,
+        "height": 1674,
+        "sizes": {
+          "bypass": [
+            84,
+            44
+          ],
+          "wipe": [
+            84,
+            44
+          ],
+          "scopes": [
+            84,
+            44
+          ],
+          "quick-xmp": [
+            84,
+            44
+          ],
+          "quick-cube": [
+            98,
+            44
+          ],
+          "Before and after split": [
+            354,
+            147
+          ],
+          "source-src-cinema-video": [
+            96,
+            74
+          ],
+          "source-src-cinema-portrait": [
+            96,
+            74
+          ],
+          "source-src-slog3-bridge": [
+            96,
+            74
+          ],
+          "source-src-bcam-bridge": [
+            96,
+            74
+          ],
+          "load-source": [
+            96,
+            74
+          ],
+          "look-ref-steel-noir": [
+            104,
+            81
+          ],
+          "look-ref-kodak-2383-cinema": [
+            104,
+            81
+          ],
+          "look-ref-golden-cinema": [
+            104,
+            81
+          ],
+          "look-ref-tungsten-lab": [
+            104,
+            81
+          ],
+          "look-ref-acam-bridge": [
+            104,
+            81
+          ],
+          "add-look": [
+            104,
+            81
+          ],
+          "tab-match": [
+            104,
+            44
+          ],
+          "tab-trim": [
+            104,
+            44
+          ],
+          "tab-export": [
+            104,
+            44
+          ],
+          "Reset colorist trim": [
+            72,
+            44
+          ],
+          "wheel-shadows": [
+            104,
+            104
+          ],
+          "wheel-midtones": [
+            104,
+            104
+          ],
+          "wheel-highlights": [
+            104,
+            104
+          ],
+          "trim-exposure": [
+            326,
+            44
+          ],
+          "trim-contrast": [
+            326,
+            44
+          ],
+          "trim-temp": [
+            326,
+            44
+          ],
+          "trim-tint": [
+            326,
+            44
+          ],
+          "trim-sat": [
+            326,
+            44
+          ],
+          "trim-hue": [
+            326,
+            44
+          ],
+          "mode-vectorscope": [
+            87,
+            44
+          ],
+          "mode-waveform": [
+            68,
+            44
+          ],
+          "mode-parade": [
+            56,
+            44
+          ],
+          "mode-cube3d": [
+            98,
+            44
+          ]
+        },
+        "blocked": [],
+        "clipped": []
+      }
+    },
+    "screenshots": [
+      "mobile-match.png",
+      "mobile-full.png",
+      "mobile-trim.png"
+    ],
+    "errors": []
+  },
+  "comparison": {
+    "method": "Raw bytes and SHA-256",
+    "originalMatches": 104,
+    "identicalAcrossViewports": true
+  }
 }

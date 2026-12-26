@@ -1,0 +1,203 @@
+.trim-header, .step-tablet, .trackball {
+  font: 700 12px/1.2 B6, sans-serif;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--print);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.trim-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--dim);
+}
+
+.wheels-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  margin: 4px 0 11px;
+}
+
+.trackball {
+  font-size: 12px;
+  letter-spacing: .09em;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.wheel-disc {
+  width: min(100%, 92px);
+  aspect-ratio: 1;
+  margin: 0 auto;
+  touch-action: none;
+  cursor: grab;
+}
+
+.wheel-disc:focus-visible { border-radius: 50%; outline-offset: 0; }
+
+.wheel-disc svg {
+  display: block;
+  width: 100%;
+  pointer-events: none;
+}
+
+.wheel-disc:active, .scope-canvas-wrap.is-orbitable:active { cursor: grabbing; }
+
+.trim-tablets {
+  display: grid;
+  gap: 8px;
+}
+
+.step-tablet {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  grid-template-rows: 26px 16px;
+  height: 44px;
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+
+.tablet-value {
+  font: 15px/18px B6M, monospace;
+  letter-spacing: .04em;
+}
+
+.tablet-wedge {
+  grid-column: 1 / -1;
+  display: flex;
+  position: relative;
+  height: 16px;
+  pointer-events: none;
+}
+.tablet-wedge i { flex: 1; }
+
+.tablet-index {
+  position: absolute;
+  top: -7px;
+  margin-left: -6px;
+  width: 12px;
+  height: 30px;
+  border: 2px solid var(--leader-w);
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px var(--room);
+}
+
+.step-tablet:active .tablet-index, .step-tablet:focus-visible .tablet-index {
+  box-shadow: 0 0 0 1px var(--room), 0 0 12px #ece8dc80;
+}
+
+.scopes-panel {
+  padding-top: 12px;
+  border-top: 1px solid #e9e3d31f;
+}
+
+.scope-tabs {
+  display: grid;
+  grid-template-columns: 1.17fr .92fr minmax(44px, .75fr) 1.32fr;
+  gap: 5px;
+}
+
+.scope-tabs .leader {
+  min-width: 0;
+  padding: 0;
+  height: 32px;
+  font-size: 14px;
+  letter-spacing: .1em;
+}
+
+.scope-canvas-wrap {
+  position: relative;
+  height: 236px;
+  margin-top: 10px;
+  background: #040405;
+  box-shadow: 0 0 0 1px #e9e3d314;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.scope-canvas-wrap::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 14px 5px #040405db;
+  pointer-events: none;
+}
+
+.scope-canvas-wrap.is-orbitable {
+  touch-action: none;
+  cursor: grab;
+}
+
+.scope-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.scope-stats {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 7px;
+  font: 12px/18px B6M, monospace;
+  letter-spacing: .035em;
+  color: #e9e3d399;
+}
+
+@media (max-width: 980px) {
+  .wheel-disc { width: min(100%, 104px); }
+  .wheels-row { margin: 8px 0 18px; }
+  .trim-tablets { gap: 15px; }
+  .scope-tabs .leader { height: 44px; font-size: 12px; }
+}
+
+@media (max-width: 375px) {
+  .scope-tabs .leader, .trackball { font-size: 10.5px; letter-spacing: .06em; }
+  .scope-stats { font-size: 11px; }
+}
+
+.academy-leader {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--leader-w);
+  background:
+    linear-gradient(#ece8dc45, #ece8dc45) center / 1px 100% no-repeat,
+    linear-gradient(#ece8dc45, #ece8dc45) center / 100% 1px no-repeat,
+    #040405;
+  pointer-events: none;
+}
+
+.academy-sweep {
+  grid-area: 1 / 1;
+  height: 82%;
+  aspect-ratio: 1;
+  border: 1px solid #ece8dc88;
+  border-radius: 50%;
+  outline: 1px solid #ece8dc88;
+  outline-offset: -10px;
+  background: conic-gradient(transparent 68%, #ece8dc64 99.6%, var(--leader-w) 99.6%);
+  animation: countdown-sweep .55s linear infinite;
+}
+
+.academy-leader span {
+  grid-area: 1 / 1;
+  font: 700 100px/1 B6, sans-serif;
+  animation: countdown-number 1.65s step-end infinite;
+}
+.academy-leader span:nth-of-type(2) { animation-delay: -1.1s; }
+.academy-leader span:nth-of-type(3) { animation-delay: -.55s; }
+@keyframes countdown-sweep { to { transform: rotate(1turn); } }
+@keyframes countdown-number {
+  0% { opacity: 1; }
+  33.3333%, 100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .academy-leader span, .academy-sweep { animation: none; }
+  .academy-leader span:not(:first-of-type) { display: none; }
+}

@@ -1,164 +1,104 @@
-import { useEffect, useRef } from 'react';
-import { isIdentityTrim, oklabToLinearRgb, linearToSrgb, type ColoristTrim } from 'lut-match-core';
-import { ResetIcon } from './Icons';
+import { useId, type PointerEvent } from 'react';
+import { isIdentityTrim, type ColoristTrim } from 'lut-match-core';
+import './controls.css';
 
-interface TrimPanelProps {
-  trim: ColoristTrim;
-  onChange: (next: ColoristTrim) => void;
-  onReset: () => void;
-}
+const maxTint = 0.10;
+const ring = Array.from({ length: 60 }, (_, i) => (
+  <path key={i} d="M 93 50 H 97" transform={`rotate(${-i * 6} 50 50)`}
+    stroke={`oklch(70% .145 ${i * 6})`} strokeWidth="3.2" />
+));
 
-const MAX_WHEEL_RADIUS = 0.10;
-
-interface ColorWheelProps {
+interface TrackballProps {
   label: string;
   value: [number, number];
-  onChange: (val: [number, number]) => void;
+  onChange: (v: [number, number]) => void;
 }
 
-function ColorWheel({ label, value, onChange }: ColorWheelProps) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const draggingRef = useRef(false);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const size = 96;
-    if (canvas.width !== size || canvas.height !== size) {
-      canvas.width = size;
-      canvas.height = size;
-    }
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const img = ctx.createImageData(size, size);
-    const buf = img.data;
-    const cx = size * 0.5;
-    const cy = size * 0.5;
-    const rad = size * 0.46;
-    const rgb: [number, number, number] = [0, 0, 0];
-
-    for (let y = 0; y < size; y++) {
-      const dy = (cy - y) / rad;
-      for (let x = 0; x < size; x++) {
-        const dx = (x - cx) / rad;
-        const r = Math.hypot(dx, dy);
-        const p = (y * size + x) * 4;
-        if (r > 1.0) {
-          buf[p + 3] = 0;
-          continue;
-        }
-        // Subtle neutral-anchored OKLab color disc
-        const a = dx * 0.14;
-        const b = dy * 0.14;
-        oklabToLinearRgb(0.56 - 0.12 * r * r, a, b, rgb);
-        const edgeAlpha = r > 0.94 ? Math.max(0, (1.0 - r) / 0.06) : 1.0;
-        buf[p] = Math.round(linearToSrgb(rgb[0]) * 255);
-        buf[p + 1] = Math.round(linearToSrgb(rgb[1]) * 255);
-        buf[p + 2] = Math.round(linearToSrgb(rgb[2]) * 255);
-        buf[p + 3] = Math.round(edgeAlpha * 225);
-      }
-    }
-    ctx.putImageData(img, 0, 0);
-
-    // Subtle crosshair & ring
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(cx, cy, rad - 0.5, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(cx - rad * 0.85, cy);
-    ctx.lineTo(cx + rad * 0.85, cy);
-    ctx.moveTo(cx, cy - rad * 0.85);
-    ctx.lineTo(cx, cy + rad * 0.85);
-    ctx.stroke();
-  }, []);
-
-  const updateFromPointer = (clientX: number, clientY: number, el: HTMLDivElement) => {
-    const rect = el.getBoundingClientRect();
-    const cx = rect.left + rect.width * 0.5;
-    const cy = rect.top + rect.height * 0.5;
-    const rad = Math.min(rect.width, rect.height) * 0.46;
-    if (rad <= 1) return;
-    let dx = (clientX - cx) / rad;
-    let dy = (cy - clientY) / rad;
-    const dist = Math.hypot(dx, dy);
-    if (dist > 1) {
-      dx /= dist;
-      dy /= dist;
-    }
-    const a = Number((dx * MAX_WHEEL_RADIUS).toFixed(4));
-    const b = Number((dy * MAX_WHEEL_RADIUS).toFixed(4));
-    onChange([a, b]);
+function Trackball({ label, value: [a, b], onChange }: TrackballProps) {
+  const gradient = useId();
+  const reset = () => onChange([0, 0]);
+  const point = (e: PointerEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width - .5;
+    const y = .5 - (e.clientY - r.top) / r.height;
+    const scale = maxTint / Math.max(.46, Math.hypot(x, y));
+    onChange([Number((x * scale).toFixed(4)), Number((y * scale).toFixed(4))]);
   };
-
-  const nx = Math.max(-1, Math.min(1, value[0] / MAX_WHEEL_RADIUS));
-  const ny = Math.max(-1, Math.min(1, value[1] / MAX_WHEEL_RADIUS));
-  const puckLeft = 50 + nx * 44;
-  const puckTop = 50 - ny * 44;
-  const active = Math.abs(value[0]) > 1e-4 || Math.abs(value[1]) > 1e-4;
-
+  const nudge = (value: number) => Number(Math.min(maxTint, Math.max(-maxTint, value)).toFixed(4));
+  const radius = 31 / Math.max(maxTint, Math.hypot(a, b));
   return (
-    <div className="wheel-card">
+    <div className="trackball">
       <div
-        className={`wheel-disc ${active ? 'is-tinted' : ''}`}
-        role="group"
+        className="wheel-disc" data-wheel={label.toLowerCase()} role="group" tabIndex={0}
         aria-label={`${label} color wheel`}
-        tabIndex={0}
-        title={`${label} tint (drag to tint, double-click to reset)`}
+        aria-description={`OKLab a ${a}, b ${b}. Drag or use arrow keys. Double-click or press zero to reset.`}
+        title={`${label} tint (drag or use arrows, double-click to reset)`}
         onPointerDown={(e) => {
-          draggingRef.current = true;
+          if (!e.isPrimary || e.button !== 0) return;
           e.currentTarget.setPointerCapture(e.pointerId);
-          updateFromPointer(e.clientX, e.clientY, e.currentTarget);
+          point(e);
         }}
         onPointerMove={(e) => {
-          if (!draggingRef.current) return;
-          updateFromPointer(e.clientX, e.clientY, e.currentTarget);
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) point(e);
         }}
-        onPointerUp={(e) => {
-          draggingRef.current = false;
-          if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-            e.currentTarget.releasePointerCapture(e.pointerId);
-          }
-        }}
-        onPointerCancel={() => {
-          draggingRef.current = false;
-        }}
-        onDoubleClick={() => onChange([0, 0])}
+        onDoubleClick={reset}
         onKeyDown={(e) => {
-          const step = e.shiftKey ? 0.015 : 0.005;
-          if (e.key === 'ArrowLeft') {
-            e.preventDefault();
-            onChange([Math.max(-MAX_WHEEL_RADIUS, value[0] - step), value[1]]);
-          } else if (e.key === 'ArrowRight') {
-            e.preventDefault();
-            onChange([Math.min(MAX_WHEEL_RADIUS, value[0] + step), value[1]]);
-          } else if (e.key === 'ArrowUp') {
-            e.preventDefault();
-            onChange([value[0], Math.min(MAX_WHEEL_RADIUS, value[1] + step)]);
-          } else if (e.key === 'ArrowDown') {
-            e.preventDefault();
-            onChange([value[0], Math.max(-MAX_WHEEL_RADIUS, value[1] - step)]);
-          } else if (e.key === 'Backspace' || e.key === '0') {
-            e.preventDefault();
-            onChange([0, 0]);
+          const step = e.shiftKey ? .015 : .005;
+          switch (e.key) {
+            case 'ArrowLeft': onChange([nudge(a - step), b]); break;
+            case 'ArrowRight': onChange([nudge(a + step), b]); break;
+            case 'ArrowUp': onChange([a, nudge(b + step)]); break;
+            case 'ArrowDown': onChange([a, nudge(b - step)]); break;
+            case '0': case 'Backspace': reset(); break;
+            default: return;
           }
+          e.preventDefault();
         }}
       >
-        <canvas ref={canvasRef} className="wheel-canvas" />
-        <span
-          className="wheel-puck"
-          style={{ left: `${puckLeft}%`, top: `${puckTop}%` }}
-          aria-hidden="true"
-        />
+        <svg aria-hidden="true" viewBox="0 0 100 100">
+          <defs>
+            <radialGradient id={gradient} cx=".38" cy=".32" r=".7">
+              <stop stopColor="#4a4c52" />
+              <stop offset=".5" stopColor="#1c1d21" />
+              <stop offset="1" stopColor="#08090a" />
+            </radialGradient>
+          </defs>
+          {ring}
+          <circle cx="50" cy="50" r="39" fill="#0b0c0e" />
+          <circle cx="50" cy="50" r="36" fill={`url(#${gradient})`} />
+          <path d="M32 30 A25 25 0 0 1 52 24" stroke="white" opacity=".35" strokeWidth="3" fill="none" strokeLinecap="round" />
+          <path d="M45 50h10M50 45v10" stroke="var(--print)" opacity=".4" />
+          <circle className="wheel-puck" cx={50 + a * radius} cy={50 - b * radius} r="4.1" fill="var(--leader-w)" />
+        </svg>
       </div>
-      <span className="wheel-label">{label}</span>
+      <span>{label}</span>
     </div>
   );
 }
 
-interface TrimSliderProps {
+type TabletKind = 'grey' | 'temp' | 'tint' | 'sat' | 'hue';
+
+function stepColors(kind: TabletKind) {
+  return Array.from({ length: 21 }, (_, i) => {
+    const u = i / 20;
+    const v = 18 + 11 * i;
+    const chroma = Math.abs(u - .5) * .29;
+    switch (kind) {
+      case 'temp': return `oklch(70% ${chroma} ${u < .5 ? 250 : 70})`;
+      case 'tint': return `oklch(70% ${chroma} ${u < .5 ? 145 : 335})`;
+      case 'sat': return `hsl(20 ${70 * u}% 55%)`;
+      case 'hue': return `hsl(${360 * u} 50% 52%)`;
+      case 'grey': return `rgb(${v} ${v} ${v - 4})`;
+    }
+  }).map((background, i) => <i key={i} style={{ background }} />);
+}
+
+const tablets = {
+  grey: stepColors('grey'), temp: stepColors('temp'), tint: stepColors('tint'),
+  sat: stepColors('sat'), hue: stepColors('hue'),
+};
+
+interface StepTabletProps {
   id: string;
   label: string;
   value: number;
@@ -166,184 +106,108 @@ interface TrimSliderProps {
   max: number;
   step: number;
   defaultValue: number;
+  kind?: TabletKind;
   bipolar?: boolean;
-  tintTrack?: 'temp' | 'tint';
   format: (v: number) => string;
   onChange: (v: number) => void;
 }
 
-function TrimSlider({
-  id,
-  label,
-  value,
-  min,
-  max,
-  step,
-  defaultValue,
-  bipolar,
-  tintTrack,
-  format,
-  onChange,
-}: TrimSliderProps) {
-  const pct = ((value - min) / (max - min)) * 100;
-  const zeroPct = ((0 - min) / (max - min)) * 100;
-  const fillStyle = bipolar
-    ? { left: `${Math.min(zeroPct, pct)}%`, width: `${Math.abs(pct - zeroPct)}%` }
-    : { left: '0%', width: `${pct}%` };
-
+export function StepTablet({
+  id, label, value, min, max, step, defaultValue, kind = 'grey', format, onChange,
+}: StepTabletProps) {
+  const set = (v: number) => {
+    const next = min + Math.round((v - min) / step) * step;
+    const rounded = Number(Math.max(min, Math.min(max, next)).toFixed(6));
+    if (rounded !== value) onChange(rounded);
+  };
+  const point = (e: PointerEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    set(min + (max - min) * (e.clientX - r.left) / r.width);
+  };
   return (
-    <div className="slider-row">
-      <div className="slider-head">
-        <label className="slider-label" htmlFor={id}>
-          {label}
-        </label>
-        <span className="slider-value">{format(value)}</span>
-      </div>
-      <div className="range-wrap">
-        <div
-          className={`range-track ${tintTrack ? `range-track-${tintTrack}` : ''}`}
-          aria-hidden="true"
-        >
-          {bipolar && <span className="range-center-tick" />}
-          {!tintTrack && <span className="range-fill" style={fillStyle} />}
-        </div>
-        <input
-          id={id}
-          type="range"
-          className="range-input"
-          min={min}
-          max={max}
-          step={step}
-          value={value}
-          onChange={(e) => onChange(Number(e.target.value))}
-          onDoubleClick={() => onChange(defaultValue)}
-        />
-      </div>
+    <div
+      className="step-tablet" id={id} role="slider" tabIndex={0}
+      aria-labelledby={`${id}-name`} aria-valuemin={min} aria-valuemax={max}
+      aria-valuenow={value} aria-valuetext={format(value)}
+      title={`${label} (double-click to reset)`}
+      onPointerDown={(e) => {
+        if (!e.isPrimary || e.button !== 0) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        if (e.pointerType !== 'touch') point(e);
+      }}
+      onPointerMove={(e) => {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) point(e);
+      }}
+      onPointerUp={(e) => {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) point(e);
+      }}
+      onDoubleClick={() => set(defaultValue)}
+      onKeyDown={(e) => {
+        switch (e.key) {
+          case 'Home': set(min); break;
+          case 'End': set(max); break;
+          case 'PageUp': set(value + 10 * step); break;
+          case 'PageDown': set(value - 10 * step); break;
+          case 'ArrowRight': case 'ArrowUp': set(value + step); break;
+          case 'ArrowLeft': case 'ArrowDown': set(value - step); break;
+          case '0': case 'Backspace': set(defaultValue); break;
+          default: return;
+        }
+        e.preventDefault();
+      }}
+    >
+      <span id={`${id}-name`}>{label}</span>
+      <span className="tablet-value">{format(value)}</span>
+      <span className="tablet-wedge" aria-hidden="true">
+        {tablets[kind]}
+        <span className="tablet-index" style={{ left: `${100 * (value - min) / (max - min)}%` }} />
+      </span>
     </div>
   );
 }
 
-export function TrimPanel({ trim, onChange, onReset }: TrimPanelProps) {
-  const dirty = !isIdentityTrim(trim);
-  const update = (patch: Partial<ColoristTrim>) => onChange({ ...trim, ...patch });
+interface TrimPanelProps {
+  trim: ColoristTrim;
+  onChange: (next: ColoristTrim) => void;
+  onReset: () => void;
+}
 
+const signed = (n: number) => n > 0 ? `+${n}` : String(n);
+const trimTone = (v: number) => signed(Math.round(v * 100));
+
+export function TrimPanel({ trim, onChange, onReset }: TrimPanelProps) {
+  const update = (patch: Partial<ColoristTrim>) => onChange({ ...trim, ...patch });
   return (
     <div className="trim-panel">
-      <div className="group-head">
-        <span className="group-label">3-Way Wheels</span>
-        <button
-          type="button"
-          className="text-btn"
-          disabled={!dirty}
-          aria-label="Reset colorist trim"
-          onClick={onReset}
-        >
-          <ResetIcon size={12} />
-          Reset
-        </button>
+      <div className="trim-header">
+        <span>Three-way</span>
+        <button type="button" className="leader" disabled={isIdentityTrim(trim)}
+          aria-label="Reset colorist trim" onClick={onReset}>Reset</button>
       </div>
-
       <div className="wheels-row">
-        <ColorWheel
-          label="Shadows"
-          value={trim.shadowTint ?? [0, 0]}
-          onChange={(shadowTint) => update({ shadowTint })}
-        />
-        <ColorWheel
-          label="Midtones"
-          value={trim.midTint ?? [0, 0]}
-          onChange={(midTint) => update({ midTint })}
-        />
-        <ColorWheel
-          label="Highlights"
-          value={trim.highTint ?? [0, 0]}
-          onChange={(highTint) => update({ highTint })}
-        />
+        <Trackball label="Shadows" value={trim.shadowTint ?? [0, 0]} onChange={(shadowTint) => update({ shadowTint })} />
+        <Trackball label="Midtones" value={trim.midTint ?? [0, 0]} onChange={(midTint) => update({ midTint })} />
+        <Trackball label="Highlights" value={trim.highTint ?? [0, 0]} onChange={(highTint) => update({ highTint })} />
       </div>
-
-      <div className="trim-sliders">
-        <TrimSlider
-          id="trim-exposure"
-          label="Exposure"
-          value={trim.exposure ?? 0}
-          min={-1}
-          max={1}
-          step={0.02}
-          defaultValue={0}
-          bipolar
-          format={(v) => `${v > 0 ? '+' : ''}${v.toFixed(2)} EV`}
-          onChange={(exposure) => update({ exposure })}
-        />
-        <TrimSlider
-          id="trim-contrast"
-          label="Contrast"
-          value={trim.contrast ?? 0}
-          min={-0.5}
-          max={0.5}
-          step={0.01}
-          defaultValue={0}
-          bipolar
-          format={(v) => {
-            const p = Math.round(v * 200);
-            return p === 0 ? '0%' : `${p > 0 ? '+' : ''}${p}%`;
-          }}
-          onChange={(contrast) => update({ contrast })}
-        />
-        <TrimSlider
-          id="trim-temp"
-          label="Temp"
-          value={trim.temp ?? 0}
-          min={-1}
-          max={1}
-          step={0.02}
-          defaultValue={0}
-          bipolar
-          tintTrack="temp"
-          format={(v) => {
-            const p = Math.round(v * 100);
-            return p === 0 ? '0' : `${p > 0 ? '+' : ''}${p}`;
-          }}
-          onChange={(temp) => update({ temp })}
-        />
-        <TrimSlider
-          id="trim-tint"
-          label="Tint"
-          value={trim.tint ?? 0}
-          min={-1}
-          max={1}
-          step={0.02}
-          defaultValue={0}
-          bipolar
-          tintTrack="tint"
-          format={(v) => {
-            const p = Math.round(v * 100);
-            return p === 0 ? '0' : `${p > 0 ? '+' : ''}${p}`;
-          }}
-          onChange={(tint) => update({ tint })}
-        />
-        <TrimSlider
-          id="trim-sat"
-          label="Saturation"
-          value={trim.saturation ?? 1}
-          min={0}
-          max={2}
-          step={0.02}
-          defaultValue={1}
-          format={(v) => `${Math.round(v * 100)}%`}
-          onChange={(saturation) => update({ saturation })}
-        />
-        <TrimSlider
-          id="trim-hue"
-          label="Hue"
-          value={trim.hueShiftDeg ?? 0}
-          min={-30}
-          max={30}
-          step={0.5}
-          defaultValue={0}
-          bipolar
-          format={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}°`}
-          onChange={(hueShiftDeg) => update({ hueShiftDeg })}
-        />
+      <div className="trim-tablets">
+        <StepTablet id="trim-exposure" label="Exposure" value={trim.exposure ?? 0}
+          min={-1} max={1} step={.02} defaultValue={0}
+          format={(v) => `${v > 0 ? '+' : ''}${v.toFixed(2)} EV`} onChange={(exposure) => update({ exposure })} />
+        <StepTablet id="trim-contrast" label="Contrast" value={trim.contrast ?? 0}
+          min={-.5} max={.5} step={.01} defaultValue={0}
+          format={(v) => `${signed(Math.round(v * 200))}%`} onChange={(contrast) => update({ contrast })} />
+        <StepTablet id="trim-temp" kind="temp" label="Temp" value={trim.temp ?? 0}
+          min={-1} max={1} step={.02} defaultValue={0}
+          format={trimTone} onChange={(temp) => update({ temp })} />
+        <StepTablet id="trim-tint" kind="tint" label="Tint" value={trim.tint ?? 0}
+          min={-1} max={1} step={.02} defaultValue={0}
+          format={trimTone} onChange={(tint) => update({ tint })} />
+        <StepTablet id="trim-sat" kind="sat" label="Saturation" value={trim.saturation ?? 1}
+          min={0} max={2} step={.02} defaultValue={1}
+          format={(v) => `${Math.round(v * 100)}%`} onChange={(saturation) => update({ saturation })} />
+        <StepTablet id="trim-hue" kind="hue" label="Hue" value={trim.hueShiftDeg ?? 0}
+          min={-30} max={30} step={.5} defaultValue={0}
+          format={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}°`} onChange={(hueShiftDeg) => update({ hueShiftDeg })} />
       </div>
     </div>
   );

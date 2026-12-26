@@ -2,9 +2,9 @@
 
 Match two cameras or transfer the color of up to five film stills to a clip. Preview the grade locally in WebGL2 and export a 3D LUT, a Lightroom profile or a HaldCLUT. Media stays on your device.
 
-[Open the Studio](https://lumonopolis.github.io/lut-match/) · [Watch the silent 24.2 s demo](docs/assets/lut-match-showcase.mp4)
+[Open the Studio](https://lumonopolis.github.io/lut-match/) · [Watch full-res 24.2 s demo (1280×720)](https://lumonopolis.github.io/lut-match/showcase/)
 
-[![Split wipe on the bridge clip with a seven-frame strength strip and vectorscope](qa/desktop-match.png)](docs/assets/lut-match-showcase.mp4)
+[![lut-match film timing room: live WebGL2 split wipe, Cinex strength strip, 3-look pool, B-cam match, trackball trim and 3D RGB lattice](docs/assets/lut-match-showcase.webp)](https://lumonopolis.github.io/lut-match/showcase/)
 
 ## Try a shot match
 

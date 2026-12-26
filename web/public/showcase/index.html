@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>lut-match — 24.2 s Film-Lab Demo</title>
+  <meta name="description" content="Watch lut-match grade live WebGL2 video, pool film looks, match B-cam to A-cam, sculpt three-way trackball trims, orbit the 3D RGB lattice, and export .cube and .xmp.">
+  <style>
+    @font-face {
+      font-family: "B612";
+      src: url("../fonts/b612.woff2") format("woff2");
+      font-weight: 400;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "B612";
+      src: url("../fonts/b612-700.woff2") format("woff2");
+      font-weight: 700;
+      font-display: swap;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; }
+    body {
+      font-family: "B612", system-ui, -apple-system, sans-serif;
+      background: #0f1012;
+      color: #f0ede6;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px 16px 28px;
+      gap: 14px;
+    }
+    .bar {
+      width: min(100%, 1120px);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 1.2rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+    .brand span {
+      font-size: 0.85rem;
+      color: #a9a49b;
+    }
+    .actions {
+      display: flex;
+      gap: 8px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 40px;
+      padding: 0 14px;
+      border-radius: 4px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      text-decoration: none;
+      background: #1b1d21;
+      color: #f0ede6;
+      border: 1px solid #3c4048;
+    }
+    .btn.primary {
+      background: #f0ede6;
+      color: #0f1012;
+      border-color: #f0ede6;
+    }
+    .stage {
+      width: min(100%, 1120px);
+      background: #17191d;
+      border: 1px solid #2b2e35;
+      border-radius: 6px;
+      padding: 10px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+    }
+    video {
+      display: block;
+      width: 100%;
+      height: auto;
+      aspect-ratio: 16 / 9;
+      border-radius: 4px;
+      background: #08090a;
+    }
+    .credit {
+      width: min(100%, 1120px);
+      margin: 0;
+      font-size: 0.8rem;
+      color: #a9a49b;
+    }
+    .credit a { color: #f0ede6; }
+  </style>
+</head>
+<body>
+  <header class="bar">
+    <div class="brand">
+      <h1>lut-match</h1>
+      <span>Silent 24.2 s film-lab demo · 1280×720</span>
+    </div>
+    <nav class="actions" aria-label="Links">
+      <a class="btn primary" href="../">Open Studio</a>
+      <a class="btn" href="https://github.com/Lumonopolis/lut-match">GitHub</a>
+    </nav>
+  </header>
+  <main class="stage">
+    <video id="showcase-video" controls playsinline muted preload="metadata" poster="poster.png">
+      <source src="lut-match-showcase.mp4" type="video/mp4">
+    </video>
+  </main>
+  <p class="credit">
+    Footage adapted from <em>Tears of Steel</em> by the Blender Foundation (<a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>).
+  </p>
+</body>
+</html>

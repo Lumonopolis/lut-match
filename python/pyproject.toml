@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lut-match"
-version = "0.2.0"
+version = "0.3.0"
 description = "Fit smooth, zero-inversion .cube 3D LUTs, Adobe Lightroom .xmp profiles, and HaldCLUT PNGs from reference stills"
 readme = "README.md"
 license = "MIT"

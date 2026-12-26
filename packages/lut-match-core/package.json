@@ -1,6 +1,6 @@
 {
   "name": "lut-match-core",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Zero-dependency perceptual OKLab 3D LUT solver, colorist trim, PAVA isotonic projection, .cube, Lightroom .xmp, and HaldCLUT I/O",
   "license": "MIT",
   "repository": {

@@ -1,21 +1,21 @@
 # lut-match
 
-> Match two cameras or transfer film-still color to video and photos locally in WebGL2, Python, and TypeScript. Export smooth `.cube` 3D LUTs (`17^3`, `33^3`, `65^3`), Adobe Lightroom/ACR `.xmp` Creative Profiles, and Level-8 HaldCLUT PNGs. MIT licensed, no neural weights; your media stays on your device.
+> Match two cameras from a 24-patch ColorChecker or transfer film-still color to video and photos locally in WebGL2, Python, and TypeScript across 11 published camera color spaces. Export DaVinci Resolve Studio `.dctl` shaders, smooth `.cube` 3D LUTs (`17^3`, `33^3`, `65^3`), Adobe Lightroom/ACR `.xmp` Creative Profiles, and Level-8 HaldCLUT PNGs. MIT licensed, no neural weights; your media stays on your device.
 
 ## Links
 
-- [Browser Studio](https://lumonopolis.github.io/lut-match/): Local WebGL2 studio with `<video>` and still grading, split-wipe, live 3-way trackball trim wheels, Vectorscope/Waveform/RGB Parade/3D RGB Lattice, and `.cube` / `.xmp` / HaldCLUT / PNG export.
+- [Browser Studio](https://lumonopolis.github.io/lut-match/): Local WebGL2 studio with `<video>` and still grading, 24-patch ColorChecker corner detection & split-chip audit, split-wipe, live 3-way trackball trim wheels, CIE xy / Vectorscope / Waveform / RGB Parade / 3D RGB Lattice scopes, and `.dctl` / `.cube` / `.xmp` / HaldCLUT / PNG export.
 - [Showcase Demo (24.2 s)](https://lumonopolis.github.io/lut-match/showcase/): Silent 1280x720 film-lab walkthrough.
-- [GitHub Repository](https://github.com/Lumonopolis/lut-match): Source code, batch CLI, tests, and visual contact sheets.
+- [GitHub Repository](https://github.com/Lumonopolis/lut-match): Source code, chart & batch CLI, tests, and visual contact sheets.
 - [README (Raw Markdown)](https://raw.githubusercontent.com/Lumonopolis/lut-match/main/README.md): Overview and quickstart.
-- [Benchmarks (Raw Markdown)](https://raw.githubusercontent.com/Lumonopolis/lut-match/main/BENCHMARKS.md): Kodak-24 real-photo evaluation (including Kodak photos encoded as S-Log3), synthetic suite, rival comparison, and Python/TS parity.
-- [PyPI (`lut-match` v0.3.0)](https://pypi.org/project/lut-match/): `pip install lut-match`
-- [npm (`lut-match-core` v0.3.0)](https://www.npmjs.com/package/lut-match-core): `npm install lut-match-core`
+- [Benchmarks (Raw Markdown)](https://raw.githubusercontent.com/Lumonopolis/lut-match/main/BENCHMARKS.md): 24-patch ColorChecker evaluation, Kodak-24 real-photo evaluation (including Kodak photos encoded as S-Log3), rival comparison, and Python/TS parity.
+- [PyPI (`lut-match` v0.4.0)](https://pypi.org/project/lut-match/): `pip install lut-match`
+- [npm (`lut-match-core` v0.4.0)](https://www.npmjs.com/package/lut-match-core): `npm install lut-match-core`
 
 ## Key Capabilities & Constraints
 
-- Beats the no-op identity baseline even from one unrelated still (`5.09` Balanced / `5.29` Creative vs `5.99` Identity on Kodak-24; `5.17` vs `6.00` IDT-only on Kodak photos encoded as S-Log3), and scales to five pooled stills (`4.16` vs `7.19` Reinhard) and paired shots (`1.43`).
-- `0.00%` lattice inversions in `srgb` and `rec709` working space, preserved through post-fit 3-way trim.
-- Supports 6 camera Input Device Transforms: `srgb`, `rec709`, `apple-log`, `slog3`, `vlog`, and `clog3`.
-- Exports Adobe `.cube`, Adobe Lightroom/ACR `.xmp` Creative Profiles, Level-8 HaldCLUT PNGs, and includes `lut-match batch` recursive folder grading.
-- Limitations: Global 3D LUTs cannot replicate spatial effects (film grain, halation, vignetting); baking wide-gamut Log IDTs introduces physically expected negative off-diagonal matrix terms along extreme gamut edges.
+- Scene-linear 24-patch ColorChecker solver (`lut-match chart`): rejects highlight-clipped patches, auto-orients rotated charts, solves a white-preserving 3x3 CCM + bijective 6-vector tetrahedral residual (`min det >= 0.30`, `0` folds), and achieves `3.24` ΔE00 on a real public-domain photograph (*Portrait CC* vs `6.71` no-op / `5.17` unconstrained 3x3), `2.63` on a simulated S-Log3 chart, and `0.29` across a 7-scene synthetic cinema suite.
+- Still-to-shot look transfer (`lut-match fit`): beats the no-op identity baseline even from one unrelated still (`5.09` Balanced / `5.29` Creative vs `5.99` Identity on Kodak-24; `5.17` vs `6.00` IDT-only on Kodak photos encoded as S-Log3), and scales to five pooled stills (`4.16` vs `7.19` Reinhard) and paired shots (`1.43`) with `0.00%` lattice inversions in `srgb` and `rec709` working space.
+- Supports 11 published camera color spaces (bidirectional scene-linear OETF + wide-gamut primaries): `srgb`, `rec709`, `apple-log`, `slog3`, `clog2`, `clog3`, `vlog`, `logc3`, `logc4`, `redlog3g10`, and `davinci-intermediate` — supporting both Display calibration and scene-referred B-Cam -> A-Cam log matching.
+- Exports standalone DaVinci Resolve Studio `.dctl` shaders (with Strength, Exposure Trim, WB Mix, CCM Mix, and 6-Vec Tetra sliders; `< 1e-6` Python/TS parity and byte-identical `.dctl` output), Adobe `.cube`, Lightroom/ACR `.xmp` Creative Profiles, Level-8 HaldCLUT PNGs, and includes `lut-match batch` recursive folder grading.
+- Limitations: Global 3D LUTs and scene-linear CCM/tetrahedral matrices cannot replicate spatial optics (film grain, halation, vignetting, uneven chart lighting); baking wide-gamut Log IDTs introduces physically expected negative off-diagonal matrix terms along extreme gamut edges; exported `.dctl` shaders are C99-compiled and parity-tested across all 11 spaces but have not yet been compiled on a live DaVinci Resolve Studio GPU runtime.

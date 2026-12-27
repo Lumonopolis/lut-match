@@ -3,32 +3,32 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>lut-match — 3D LUT, Video Grading &amp; Lightroom .xmp Studio</title>
+    <title>lut-match — 24-Patch ColorChecker, .dctl, 3D LUT &amp; .xmp Studio</title>
     <meta
       name="description"
-      content="Match two cameras or transfer film-still color to video and photos locally in WebGL2. Export smooth .cube 3D LUTs (17³, 33³, 65³), Lightroom .xmp Creative Profiles, and HaldCLUT PNGs."
+      content="Match two cameras from a 24-patch ColorChecker or transfer film-still color in WebGL2 across 11 camera color spaces. Export Resolve .dctl shaders, .cube 3D LUTs (17³, 33³, 65³), Lightroom .xmp profiles, and HaldCLUT PNGs."
     />
     <meta name="robots" content="index, follow" />
     <link rel="canonical" href="https://lumonopolis.github.io/lut-match/" />
 
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="lut-match" />
-    <meta property="og:title" content="lut-match — 3D LUT, Video Grading &amp; Lightroom .xmp Studio" />
+    <meta property="og:title" content="lut-match — 24-Patch ColorChecker, .dctl, 3D LUT &amp; .xmp Studio" />
     <meta
       property="og:description"
-      content="Match two cameras or transfer up to five film stills to video and photos locally in WebGL2, with 3-way trim wheels, a 3D RGB lattice, and .cube / .xmp / HaldCLUT export."
+      content="Match two cameras from a 24-patch ColorChecker or transfer up to five film stills in WebGL2 across 11 camera color spaces, with CIE xy / 3D RGB scopes and .dctl / .cube / .xmp / HaldCLUT export."
     />
     <meta property="og:url" content="https://lumonopolis.github.io/lut-match/" />
     <meta property="og:image" content="https://lumonopolis.github.io/lut-match/og-image.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="lut-match v0.3.0 film timing room: live WebGL2 grading, B-cam to A-cam match, multi-look pool, trackball trim, and 3D RGB lattice" />
+    <meta property="og:image:alt" content="lut-match v0.4.0 film timing room: live WebGL2 grading, 24-patch ColorChecker calibration, B-cam match, multi-look pool, trackball trim, and 3D RGB lattice" />
 
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="lut-match — 3D LUT, Video Grading &amp; Lightroom .xmp Studio" />
+    <meta name="twitter:title" content="lut-match — 24-Patch ColorChecker, .dctl, 3D LUT &amp; .xmp Studio" />
     <meta
       name="twitter:description"
-      content="Match two cameras or transfer film-still color to video and photos locally in WebGL2. Export .cube 3D LUTs, Lightroom .xmp profiles, and HaldCLUT PNGs."
+      content="Match two cameras from a 24-patch ColorChecker or transfer film-still color in WebGL2 across 11 camera spaces. Export Resolve .dctl, .cube LUTs, Lightroom .xmp profiles, and HaldCLUT PNGs."
     />
     <meta name="twitter:image" content="https://lumonopolis.github.io/lut-match/og-image.png" />
 
@@ -37,7 +37,7 @@
         "@context": "https://schema.org",
         "@type": ["SoftwareApplication", "WebApplication"],
         "name": "lut-match",
-        "softwareVersion": "0.3.0",
+        "softwareVersion": "0.4.0",
         "applicationCategory": "MultimediaApplication",
         "operatingSystem": "Any (Web Browser, macOS, Linux, Windows)",
         "isAccessibleForFree": true,
@@ -45,7 +45,7 @@
         "url": "https://lumonopolis.github.io/lut-match/",
         "codeRepository": "https://github.com/Lumonopolis/lut-match",
         "image": "https://lumonopolis.github.io/lut-match/og-image.png",
-        "description": "Match two cameras or transfer film-still color to video and photos locally in WebGL2, Python, and TypeScript. Export smooth .cube 3D LUTs, Lightroom .xmp Creative Profiles, and HaldCLUT PNGs.",
+        "description": "Match two cameras from a 24-patch ColorChecker or transfer film-still color to video and photos locally in WebGL2, Python, and TypeScript across 11 published camera color spaces. Export DaVinci Resolve .dctl shaders, smooth .cube 3D LUTs, Lightroom .xmp Creative Profiles, and HaldCLUT PNGs.",
         "offers": {
           "@type": "Offer",
           "price": "0",
@@ -63,18 +63,19 @@
     <div id="root"></div>
     <noscript>
       <main style="max-width: 760px; margin: 2rem auto; padding: 0 1rem; font-family: system-ui, sans-serif; line-height: 1.5;">
-        <h1>lut-match — 3D LUTs &amp; Lightroom .xmp Profiles</h1>
+        <h1>lut-match — 24-Patch ColorChecker, .dctl, 3D LUTs &amp; .xmp Profiles</h1>
         <p>
-          <strong>lut-match</strong> (MIT) fits smooth Adobe <code>.cube</code> 3D LUTs (17&sup3;, 33&sup3;, 65&sup3;),
-          Lightroom/ACR <code>.xmp</code> Creative Profiles, and Level-8 HaldCLUT PNGs from up to five reference
-          stills — locally in WebGL2, TypeScript, and Python, with live video grading, 3-way trim wheels,
-          interactive 3D RGB lattice scopes, and 0.00% lattice inversions in sRGB/Rec.709 working space. Your media stays on your device.
+          <strong>lut-match</strong> (MIT) calibrates cameras from a 24-patch ColorChecker in scene-linear space
+          or transfers the color of up to five film stills locally in WebGL2, TypeScript, and Python — exporting
+          DaVinci Resolve Studio <code>.dctl</code> shaders, smooth <code>.cube</code> 3D LUTs (17&sup3;, 33&sup3;, 65&sup3;),
+          Lightroom/ACR <code>.xmp</code> Creative Profiles, and Level-8 HaldCLUT PNGs with zero neural weights.
+          Your media stays on your device.
         </p>
         <ul>
-          <li><strong>Install Python CLI:</strong> <code>pip install lut-match</code> (includes <code>lut-match batch</code>)</li>
+          <li><strong>Install Python CLI:</strong> <code>pip install lut-match</code> (includes <code>lut-match chart</code>, <code>fit</code>, <code>apply</code>, and <code>batch</code>)</li>
           <li><strong>Install TypeScript core:</strong> <code>npm install lut-match-core</code></li>
-          <li><strong>Supported camera transforms:</strong> sRGB / Rec.709 (Resolve CST), Apple Log, Sony S-Log3, Panasonic V-Log, Canon C-Log3</li>
-          <li><strong>Transfer modes:</strong> Balanced (single-still &amp; multi-still pooling) and Creative (stronger look transfer with skin protection)</li>
+          <li><strong>Supported camera color spaces (11):</strong> sRGB, Rec.709, Apple Log, Sony S-Log3, Canon C-Log2, Canon C-Log3, Panasonic V-Log, ARRI LogC3, ARRI LogC4, RED Log3G10, DaVinci Intermediate</li>
+          <li><strong>Workflows:</strong> 24-Patch ColorChecker (Display &amp; B-Cam &rarr; A-Cam log matching) plus Balanced and Creative look transfer from 1&ndash;5 stills</li>
           <li><strong>Links:</strong> <a href="https://github.com/Lumonopolis/lut-match">GitHub</a> &middot; <a href="https://pypi.org/project/lut-match/">PyPI</a> &middot; <a href="https://www.npmjs.com/package/lut-match-core">npm</a> &middot; <a href="https://lumonopolis.github.io/lut-match/llms.txt">llms.txt</a></li>
         </ul>
       </main>

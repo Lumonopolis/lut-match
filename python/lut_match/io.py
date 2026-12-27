@@ -52,14 +52,22 @@ def load_cube(path: str | Path) -> tuple[np.ndarray, dict[str, Any]]:
 
     with p.open("r", encoding="utf-8") as fh:
         for raw_line in fh:
-            line = raw_line.split("#", 1)[0].strip()
+            stripped = raw_line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            if stripped.upper().startswith("TITLE"):
+                m = re.match(r'^TITLE\s+"([^"]*)"', stripped, flags=re.IGNORECASE)
+                if m:
+                    title = m.group(1).strip()
+                else:
+                    title = stripped[len("TITLE") :].split("#", 1)[0].strip().strip('"')
+                continue
+            line = stripped.split("#", 1)[0].strip()
             if not line:
                 continue
             parts = line.split()
             key = parts[0].upper()
-            if key == "TITLE":
-                title = line[len("TITLE") :].strip().strip('"')
-            elif key == "LUT_3D_SIZE":
+            if key == "LUT_3D_SIZE":
                 if len(parts) != 2:
                     raise ValueError(f"Invalid LUT_3D_SIZE line: {raw_line.strip()}")
                 size = int(parts[1])
@@ -117,7 +125,7 @@ def save_cube(
     # Transpose (R, G, B, 3) -> (B, G, R, 3) so R varies fastest in row-major C order
     ordered = np.transpose(arr, (2, 1, 0, 3)).reshape((-1, 3))
 
-    safe_title = re.sub(r'[\r\n"]', " ", title or "lut-match").strip()
+    safe_title = re.sub(r'\s+', ' ', re.sub(r'[\x00-\x1f\x7f\u0085\u2028\u2029"#]+', ' ', title or 'lut-match')).strip()
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
     with p.open("w", encoding="utf-8") as fh:

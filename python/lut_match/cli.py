@@ -14,7 +14,9 @@ import zlib
 from PIL import Image, UnidentifiedImageError
 import numpy as np
 
+from lut_match.chart import CHART_TARGETS, is_convex_quad, solve_chart_from_image
 from lut_match.color import SUPPORTED_IDTS
+from lut_match.dctl import save_dctl
 from lut_match.io import (
     apply_lut,
     inspect_lut,
@@ -149,7 +151,63 @@ def _build_parser() -> argparse.ArgumentParser:
     p_inspect.add_argument("--lut", required=True, help="Input .cube or .xmp LUT path.")
     p_inspect.add_argument("--json", action="store_true", help="Emit JSON output.")
 
+    p_chart = sub.add_parser(
+        "chart",
+        help="Solve scene-linear 24-patch ColorChecker calibration (CCM + 6-vec tetra) and export .cube/.dctl/.xmp.",
+    )
+    p_chart.add_argument("--src", required=True, help="Source ColorChecker frame path.")
+    p_chart.add_argument("--ref", default=None, help="Optional A-Cam ColorChecker frame path for B-Cam -> A-Cam matching.")
+    p_chart.add_argument("--src-idt", default="srgb", choices=SUPPORTED_IDTS, help="Source camera color space.")
+    p_chart.add_argument("--dst-space", default="srgb", choices=SUPPORTED_IDTS, help="Target output color space.")
+    p_chart.add_argument("--ref-idt", default=None, choices=SUPPORTED_IDTS, help="Reference A-Cam color space (defaults to --dst-space).")
+    p_chart.add_argument(
+        "--target",
+        default="classic-2014",
+        choices=("classic-2014", "classic-pre2014", "babelcolor-avg"),
+        help="Standard 24-patch reference dataset (ignored when --ref is given).",
+    )
+    p_chart.add_argument(
+        "--corners",
+        default=None,
+        help="Optional 8 comma-separated normalized quad coordinates x0,y0,x1,y1,x2,y2,x3,y3 (TL,TR,BR,BL).",
+    )
+    p_chart.add_argument(
+        "--ref-corners",
+        default=None,
+        help="Optional 8 comma-separated normalized quad coordinates for --ref.",
+    )
+    p_chart.add_argument("--no-tetra", action="store_true", help="Disable 6-vector tetrahedral residual (3x3 CCM only).")
+    p_chart.add_argument("--tone-lock", dest="tone_lock", action="store_true", default=None, help="Force neutral flare/gamma tone lock on.")
+    p_chart.add_argument("--no-tone-lock", dest="tone_lock", action="store_false", help="Disable neutral flare/gamma tone lock (pure linear).")
+    p_chart.add_argument("--rolloff", dest="rolloff", action="store_true", default=None, help="Enable C1 highlight rolloff shoulder (>0.92).")
+    p_chart.add_argument("--no-rolloff", dest="rolloff", action="store_false", help="Disable highlight rolloff shoulder.")
+    p_chart.add_argument("--regularization", type=float, default=0.01, help="Tikhonov regularization strength.")
+    p_chart.add_argument("--strength", type=float, default=1.0, help="Master calibration blend in [0, 1].")
+    p_chart.add_argument("--size", type=int, default=33, choices=(17, 33, 65), help="3D LUT grid size.")
+    p_chart.add_argument("-o", "--out", default=None, help="Output .cube 3D LUT path.")
+    p_chart.add_argument("--dctl", default=None, help="Output DaVinci Resolve Studio .dctl path.")
+    p_chart.add_argument("--xmp", default=None, help="Output Adobe Lightroom .xmp Creative Profile path.")
+    p_chart.add_argument("--hald", default=None, help="Output Level-8 HaldCLUT PNG path.")
+    p_chart.add_argument("--title", default="lut-match Chart", help="Title metadata written to .cube/.dctl/.xmp.")
+    p_chart.add_argument("--xmp-group", default="lut-match", help="Lightroom profile group name when --xmp is set.")
+    p_chart.add_argument("--json", action="store_true", help="Emit full JSON patch audit report.")
+
     return parser
+
+
+def _parse_corners_arg(raw: str | None, flag: str) -> list[tuple[float, float]] | None:
+    if raw is None:
+        return None
+    parts = [p.strip() for p in raw.split(",") if p.strip()]
+    if len(parts) != 8:
+        raise ValueError(f"{flag} requires exactly 8 comma-separated normalized numbers (x0,y0..x3,y3)")
+    vals = [float(p) for p in parts]
+    if not all(math.isfinite(v) for v in vals):
+        raise ValueError(f"{flag} contains non-finite coordinates")
+    quad = [(vals[0], vals[1]), (vals[2], vals[3]), (vals[4], vals[5]), (vals[6], vals[7])]
+    if not is_convex_quad(quad, min_coord=0.0, max_coord=1.0):
+        raise ValueError(f"{flag} must form a strictly convex non-bowtie quad within [0, 1]")
+    return quad
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -288,6 +346,85 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Max step:            {payload['max_step']:.6f}")
                 print(f"Clipping fraction:   {payload['clipping_fraction'] * 100.0:.2f}%")
                 print(f"Skin hue shift:      {payload['skin_hue_shift_deg']:.3f} deg")
+            return 0
+
+        if args.command == "chart":
+            if not any((args.out, args.dctl, args.xmp, args.hald, args.json)):
+                raise ValueError("Specify at least one output (--out, --dctl, --xmp, --hald, or --json)")
+            src_img = load_image(args.src)
+            ref_img = load_image(args.ref) if args.ref else None
+            src_corners = _parse_corners_arg(args.corners, "--corners")
+            ref_corners = _parse_corners_arg(args.ref_corners, "--ref-corners")
+
+            model, lut, det = solve_chart_from_image(
+                image_rgb=src_img,
+                corners=src_corners,
+                src_idt=args.src_idt,
+                dst_space=args.dst_space,
+                target=args.target,
+                ref_image_rgb=ref_img,
+                ref_corners=ref_corners,
+                ref_idt=args.ref_idt,
+                use_tetra=not args.no_tetra,
+                tone_lock=args.tone_lock,
+                highlight_rolloff=args.rolloff,
+                regularization=args.regularization,
+                strength=args.strength,
+                size=args.size,
+            )
+            if args.out:
+                save_cube(lut, args.out, title=args.title)
+            if args.dctl:
+                save_dctl(model, args.dctl, title=args.title)
+            if args.xmp:
+                save_xmp_profile(lut, args.xmp, title=args.title, group=args.xmp_group)
+            if args.hald:
+                save_hald_clut(lut, args.hald)
+
+            insp = inspect_lut(lut)
+            report = {
+                "detection": det,
+                "src_idt": model.src_idt,
+                "dst_space": model.dst_space,
+                "target": model.target,
+                "exposure_ev": round(model.exposure_ev, 4),
+                "black_offset": round(model.black_offset, 5),
+                "tone_gamma": round(model.tone_gamma, 4),
+                "wb_gains": [round(v, 5) for v in model.wb_gains],
+                "ccm": [[round(float(v), 6) for v in row] for row in model.ccm],
+                "use_tetra": model.use_tetra,
+                "tetra_corners": [[round(float(v), 6) for v in row] for row in model.tetra_corners],
+                "ccm_det": round(model.ccm_det, 5),
+                "tetra_min_det": round(model.tetra_min_det, 5),
+                "mean_de00_before": round(model.mean_de00_before, 3),
+                "mean_de00_after": round(model.mean_de00_after, 3),
+                "max_de00_before": round(model.max_de00_before, 3),
+                "max_de00_after": round(model.max_de00_after, 3),
+                "skin_de00_before": round(model.skin_de00_before, 3),
+                "skin_de00_after": round(model.skin_de00_after, 3),
+                "neutral_de00_before": round(model.neutral_de00_before, 3),
+                "neutral_de00_after": round(model.neutral_de00_after, 3),
+                "clipped_indices": list(model.clipped_indices),
+                "lut_inversions": insp["inversion_count"],
+                "patches": list(model.patches),
+            }
+            if args.json:
+                print(json.dumps(report, indent=2))
+            else:
+                print(
+                    f"Chart ({det['method']}, conf={det['confidence']:.2f}, rot={det['orientation_deg']} deg): "
+                    f"{model.src_idt} -> {model.dst_space} ({model.target})"
+                )
+                print(
+                    f"Mean dE00: {model.mean_de00_before:.2f} -> {model.mean_de00_after:.2f} | "
+                    f"Max: {model.max_de00_before:.2f} -> {model.max_de00_after:.2f} | "
+                    f"Skin: {model.skin_de00_before:.2f} -> {model.skin_de00_after:.2f}"
+                )
+                print(
+                    f"EV: {model.exposure_ev:+.3f} | WB: ({model.wb_gains[0]:.4f}, {model.wb_gains[1]:.4f}, {model.wb_gains[2]:.4f}) | "
+                    f"CCM det: {model.ccm_det:.4f} | Tetra min det: {model.tetra_min_det:.4f} | "
+                    f"LUT inversions: {insp['inversion_count']}"
+                )
             return 0
     except (FileNotFoundError, ValueError, OSError, zlib.error, UnidentifiedImageError) as exc:
         print(f"error: {exc}", file=sys.stderr)

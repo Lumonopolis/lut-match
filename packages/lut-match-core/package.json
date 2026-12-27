@@ -1,7 +1,7 @@
 {
   "name": "lut-match-core",
-  "version": "0.3.0",
-  "description": "Zero-dependency TypeScript 3D LUT solver with three-way trim and .cube, Lightroom .xmp, and HaldCLUT export.",
+  "version": "0.4.0",
+  "description": "Zero-dependency TypeScript 3D LUT & scene-linear 24-patch ColorChecker solver with Resolve .dctl, .cube, Lightroom .xmp, and HaldCLUT export.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -28,6 +28,8 @@
     "color-grading",
     "3d-lut",
     "cube-lut",
+    "dctl",
+    "colorchecker",
     "haldclut",
     "oklab",
     "webgl2"

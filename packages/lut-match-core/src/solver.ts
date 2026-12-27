@@ -1,6 +1,7 @@
 import {
   clamp,
   clamp01,
+  gamutToRec709Matrix,
   idtChannelRaw,
   linearToSrgb,
   rec709ToWorkingSrgb,
@@ -310,27 +311,6 @@ function computeDensityWeightsInto(
   return weights;
 }
 
-const REC2020_TO_709 = [
-  1.6604910021084343, -0.5876411387885495, -0.07284986331988486,
-  -0.1245504745215906, 1.13289989712596, -0.00834942260436947,
-  -0.01815076335490522, -0.10057889800800743, 1.118729661362913,
-] as const;
-const SGAMUT3_TO_709 = [
-  1.6269474097290801, -0.5401385388696353, -0.0868088708594452,
-  -0.17851552711487662, 1.4179409274640795, -0.23942540034920257,
-  -0.04443611500929753, -0.1959199661720156, 1.240356081181313,
-] as const;
-const VGAMUT_TO_709 = [
-  1.806576, -0.695697, -0.110879,
-  -0.170090, 1.305955, -0.135865,
-  -0.025206, -0.154468, 1.179674,
-] as const;
-const CGAMUT_TO_709 = [
-  1.9238612958985506, -0.7987606632484301, -0.12510063265012045,
-  -0.2043108482009208, 1.4958985097509383, -0.29158766155001764,
-  -0.02368502097034144, -0.4201270110302702, 1.4438120320006116,
-] as const;
-
 const BYTE_IDT_TABLES = new Map<string, Float64Array>();
 function getByteIdtTable(idt: IdtName | 'srgb-ref'): Float64Array {
   let tbl = BYTE_IDT_TABLES.get(idt);
@@ -391,14 +371,7 @@ function sampleSingleImageInto(
       maxRgb[dst] = isRec709 ? rec709ToWorkingSrgb(rMax) : clamp01(rMax);
     }
   } else {
-    const mat =
-      idt === 'apple-log'
-        ? REC2020_TO_709
-        : idt === 'slog3'
-          ? SGAMUT3_TO_709
-          : idt === 'vlog'
-            ? VGAMUT_TO_709
-            : CGAMUT_TO_709;
+    const mat = gamutToRec709Matrix(idt as IdtName);
     const m0 = mat[0], m1 = mat[1], m2 = mat[2];
     const m3 = mat[3], m4 = mat[4], m5 = mat[5];
     const m6 = mat[6], m7 = mat[7], m8 = mat[8];
@@ -1492,7 +1465,7 @@ function waterfillLine(
   }
 }
 
-function projectMonotoneLattice(data: Float64Array, size: number, maxIters = 32): void {
+export function projectMonotoneLattice(data: Float64Array, size: number, maxIters = 32): void {
   const n3 = size * size * size;
   const len = n3 * 3;
   ensureCubeScratch(size);
@@ -2202,14 +2175,7 @@ function readWorkingSrgbPixel(
   const rLog = idtChannelRaw(r, idt);
   const gLog = idtChannelRaw(g, idt);
   const bLog = idtChannelRaw(b, idt);
-  const mat =
-    idt === 'apple-log'
-      ? REC2020_TO_709
-      : idt === 'slog3'
-        ? SGAMUT3_TO_709
-        : idt === 'vlog'
-          ? VGAMUT_TO_709
-          : CGAMUT_TO_709;
+  const mat = gamutToRec709Matrix(idt);
   const r7 = mat[0] * rLog + mat[1] * gLog + mat[2] * bLog;
   const g7 = mat[3] * rLog + mat[4] * gLog + mat[5] * bLog;
   const b7 = mat[6] * rLog + mat[7] * gLog + mat[8] * bLog;
@@ -2523,14 +2489,7 @@ function composeIdtIntoLut(lutWorking: Lut3D, idt: IdtName): Float32Array {
 
   const tickLog = new Float64Array(size);
   for (let i = 0; i < size; i++) tickLog[i] = idtChannelRaw(i * scale, idt);
-  const mat =
-    idt === 'apple-log'
-      ? REC2020_TO_709
-      : idt === 'slog3'
-        ? SGAMUT3_TO_709
-        : idt === 'vlog'
-          ? VGAMUT_TO_709
-          : CGAMUT_TO_709;
+  const mat = gamutToRec709Matrix(idt);
   const m0 = mat[0], m1 = mat[1], m2 = mat[2];
   const m3 = mat[3], m4 = mat[4], m5 = mat[5];
   const m6 = mat[6], m7 = mat[7], m8 = mat[8];

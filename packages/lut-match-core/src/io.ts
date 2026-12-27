@@ -166,7 +166,10 @@ export function applyLutCpu(image: ImageDataLike, lut: Lut3D): ImageDataLike {
 }
 
 export function serializeCube(lut: Lut3D): string {
-  const safeTitle = (lut.title ?? 'lut-match').replace(/[\r\n"]/g, ' ').trim();
+  const safeTitle = (lut.title ?? 'lut-match')
+    .replace(/[\x00-\x1f\x7f\u0085\u2028\u2029"#]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
   const lines: string[] = [
     `TITLE "${safeTitle}"`,
     `LUT_3D_SIZE ${lut.size}`,
@@ -203,8 +206,12 @@ export function parseCube(text: string): Lut3D {
     if (!line || line.startsWith('#')) continue;
 
     if (line.startsWith('TITLE')) {
-      const m = line.match(/^TITLE\s+"?([^"]*)"?$/);
-      if (m && m[1] !== undefined) title = m[1].trim();
+      const m = line.match(/^TITLE\s+"([^"]*)"/);
+      if (m && m[1] !== undefined) {
+        title = m[1].trim();
+      } else {
+        title = line.slice(5).split('#', 1)[0]!.trim().replace(/^"|"$/g, '');
+      }
       continue;
     }
     if (line.startsWith('LUT_3D_SIZE')) {

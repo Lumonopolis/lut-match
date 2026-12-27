@@ -1,4 +1,4 @@
-import type { IdtName, ImageDataLike } from 'lut-match-core';
+import type { ChartTargetName, IdtName, ImageDataLike } from 'lut-match-core';
 
 export interface VideoSourceTrack {
   src: string;
@@ -15,6 +15,8 @@ export interface SampleAsset {
   videoSources?: readonly VideoSourceTrack[];
   defaultIdt?: IdtName;
   recommendedRefId?: string;
+  isChart?: boolean;
+  defaultChartTarget?: Exclude<ChartTargetName, 'custom'>;
   attribution?: string;
   objectUrl?: string;
 }
@@ -28,11 +30,15 @@ export interface SampleSpec {
   videoPaths?: readonly { path: string; type: string }[];
   defaultIdt?: IdtName;
   recommendedRefId?: string;
+  isChart?: boolean;
+  defaultChartTarget?: Exclude<ChartTargetName, 'custom'>;
   attribution?: string;
 }
 
 const BASE = import.meta.env.BASE_URL ?? '/';
 const TOS_ATTRIBUTION = 'Tears of Steel · Blender Foundation · CC BY 3.0';
+const LYON_ATTRIBUTION = 'Gretag-Macbeth ColorChecker · Richard F. Lyon · Public Domain';
+const CC_SLOG_ATTRIBUTION = 'ColorChecker100423 · Wikimedia Commons · Public Domain (S-Log3)';
 
 function assetUrl(relPath: string): string {
   return `${BASE.replace(/\/$/, '')}/${relPath.replace(/^\//, '')}`;
@@ -79,6 +85,28 @@ export const SOURCE_SAMPLE_SPECS: readonly SampleSpec[] = [
     defaultIdt: 'srgb',
     recommendedRefId: 'ref-acam-bridge',
     attribution: TOS_ATTRIBUTION,
+  },
+  {
+    id: 'src-chart-portrait',
+    label: 'Portrait CC',
+    badge: 'CHART',
+    path: 'samples/src-chart-portrait.jpg',
+    kind: 'image',
+    defaultIdt: 'srgb',
+    isChart: true,
+    defaultChartTarget: 'classic-pre2014',
+    attribution: LYON_ATTRIBUTION,
+  },
+  {
+    id: 'src-chart-slog3',
+    label: 'Chart S-Log3',
+    badge: 'LOG',
+    path: 'samples/src-chart-slog3.jpg',
+    kind: 'image',
+    defaultIdt: 'slog3',
+    isChart: true,
+    defaultChartTarget: 'classic-2014',
+    attribution: CC_SLOG_ATTRIBUTION,
   },
 ];
 
@@ -146,6 +174,8 @@ async function decodeUrlAsset(spec: SampleSpec): Promise<SampleAsset> {
     videoSources: spec.videoPaths?.map((v) => ({ src: assetUrl(v.path), type: v.type })),
     defaultIdt: spec.defaultIdt,
     recommendedRefId: spec.recommendedRefId,
+    isChart: spec.isChart,
+    defaultChartTarget: spec.defaultChartTarget,
     attribution: spec.attribution,
   };
 }

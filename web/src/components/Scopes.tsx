@@ -1,8 +1,13 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { evaluateLutPoint, type ImageDataLike, type Lut3D } from 'lut-match-core';
+import {
+  evaluateLutPoint,
+  type ChartMatchModel,
+  type ImageDataLike,
+  type Lut3D,
+} from 'lut-match-core';
 import './controls.css';
 
-export type ScopeMode = 'vectorscope' | 'waveform' | 'parade' | 'cube3d';
+export type ScopeMode = 'vectorscope' | 'waveform' | 'parade' | 'cube3d' | 'ciexy';
 
 interface ScopesProps {
   source: ImageDataLike;
@@ -10,6 +15,8 @@ interface ScopesProps {
   comparingOriginal: boolean;
   mode: ScopeMode;
   onModeChange: (mode: ScopeMode) => void;
+  chartModel?: ChartMatchModel | null;
+  activePatch?: number | null;
   fitting?: boolean;
   fitMs?: number | null;
   inversionCount?: number;
@@ -285,24 +292,157 @@ function drawLattice3D(
   }
 }
 
-const modes = [
+// CIE 1931 2-deg spectral locus horseshoe (380nm..700nm)
+const CIE_LOCUS: readonly [number, number][] = [
+  [0.1741, 0.0050], [0.1733, 0.0048], [0.1714, 0.0051], [0.1669, 0.0069],
+  [0.1566, 0.0177], [0.1440, 0.0297], [0.1241, 0.0578], [0.0913, 0.1327],
+  [0.0454, 0.2950], [0.0082, 0.5384], [0.0139, 0.7502], [0.0743, 0.8338],
+  [0.1547, 0.8059], [0.2296, 0.7543], [0.3016, 0.6923], [0.3731, 0.6245],
+  [0.4441, 0.5547], [0.5125, 0.4866], [0.5752, 0.4242], [0.6270, 0.3725],
+  [0.6658, 0.3340], [0.6915, 0.3083], [0.7079, 0.2920], [0.7219, 0.2781],
+  [0.7347, 0.2653],
+];
+
+function drawCieXy(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  model: ChartMatchModel | null | undefined,
+  comparingOriginal: boolean,
+  activePatch: number | null | undefined
+): void {
+  const padL = 26;
+  const padR = 14;
+  const padT = 12;
+  const padB = 22;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+  const scale = Math.min(plotW / 0.78, plotH / 0.88);
+  const ox = padL + (plotW - 0.78 * scale) * 0.5;
+  const oy = padT + (plotH + 0.88 * scale) * 0.5;
+  const toX = (x: number) => ox + x * scale;
+  const toY = (y: number) => oy - y * scale;
+
+  // Faint CIE xy grid
+  ctx.strokeStyle = rule;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let g = 0; g <= 7; g++) {
+    const gx = toX(g * 0.1);
+    ctx.moveTo(gx, toY(0));
+    ctx.lineTo(gx, toY(0.85));
+  }
+  for (let g = 0; g <= 8; g++) {
+    const gy = toY(g * 0.1);
+    ctx.moveTo(toX(0), gy);
+    ctx.lineTo(toX(0.75), gy);
+  }
+  ctx.stroke();
+
+  // Axis labels
+  ctx.fillStyle = ink;
+  ctx.globalAlpha = 0.55;
+  for (const t of [0.2, 0.4, 0.6]) {
+    ctx.fillText(t.toFixed(1), toX(t), toY(0) + 11);
+    ctx.fillText(t.toFixed(1), toX(0) - 12, toY(t));
+  }
+  ctx.globalAlpha = 1;
+
+  // Spectral locus horseshoe
+  ctx.strokeStyle = 'rgba(236,232,220,.42)';
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  for (let i = 0; i < CIE_LOCUS.length; i++) {
+    const [lx, ly] = CIE_LOCUS[i]!;
+    if (i === 0) ctx.moveTo(toX(lx), toY(ly));
+    else ctx.lineTo(toX(lx), toY(ly));
+  }
+  ctx.closePath();
+  ctx.stroke();
+
+  // Rec.709 / sRGB triangle
+  ctx.strokeStyle = 'rgba(230,166,84,.52)';
+  ctx.setLineDash([3, 3]);
+  ctx.beginPath();
+  ctx.moveTo(toX(0.64), toY(0.33));
+  ctx.lineTo(toX(0.30), toY(0.60));
+  ctx.lineTo(toX(0.15), toY(0.06));
+  ctx.closePath();
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // D65 crosshair
+  const dx = toX(0.3127);
+  const dy = toY(0.329);
+  ctx.strokeStyle = 'rgba(236,232,220,.55)';
+  ctx.beginPath();
+  ctx.moveTo(dx - 4, dy);
+  ctx.lineTo(dx + 4, dy);
+  ctx.moveTo(dx, dy - 4);
+  ctx.lineTo(dx, dy + 4);
+  ctx.stroke();
+
+  if (!model) return;
+
+  for (const p of model.patches) {
+    const [tx, ty] = p.targetXy;
+    const [sx, sy] = p.srcXy;
+    const [cx, cy] = comparingOriginal ? p.srcXy : p.correctedXy;
+    const isAct = activePatch === p.index;
+
+    // Reference target ring
+    ctx.strokeStyle = isAct ? '#ece8dc' : 'rgba(236,232,220,.45)';
+    ctx.lineWidth = isAct ? 1.6 : 1;
+    ctx.beginPath();
+    ctx.arc(toX(tx), toY(ty), isAct ? 4.4 : 2.9, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Error vector from source -> active (calibrated or source)
+    if (!comparingOriginal) {
+      ctx.strokeStyle = isAct ? '#e6a654' : 'rgba(230,166,84,.48)';
+      ctx.lineWidth = isAct ? 1.5 : 0.9;
+      ctx.beginPath();
+      ctx.moveTo(toX(sx), toY(sy));
+      ctx.lineTo(toX(cx), toY(cy));
+      ctx.stroke();
+    }
+
+    // Active patch dot filled with its perceptual swatch color
+    const [dr, dg, db] = comparingOriginal ? p.srcDisplayRgb : p.correctedDisplayRgb;
+    ctx.fillStyle = `rgb(${Math.round(dr * 255)},${Math.round(dg * 255)},${Math.round(db * 255)})`;
+    ctx.beginPath();
+    ctx.arc(toX(cx), toY(cy), isAct ? 3.2 : 2.1, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+const baseModes: readonly [ScopeMode, string][] = [
   ['vectorscope', 'Vector'],
   ['waveform', 'Luma'],
   ['parade', 'RGB'],
   ['cube3d', '3D Cube'],
-] as const;
+];
+const chartModes: readonly [ScopeMode, string][] = [
+  ['ciexy', 'CIE xy'],
+  ['vectorscope', 'Vec'],
+  ['waveform', 'Luma'],
+  ['parade', 'RGB'],
+  ['cube3d', '3D'],
+];
 const initialOrbit = { yaw: -.62, pitch: .42 };
 const limitPitch = (n: number) => Math.min(1.25, Math.max(-1.25, n));
 
 export function Scopes({
-  source, lut, comparingOriginal, mode, onModeChange, fitting, fitMs, inversionCount = 0,
+  source, lut, comparingOriginal, mode, onModeChange, chartModel, activePatch, fitting, fitMs, inversionCount = 0,
 }: ScopesProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [orbit, setOrbit] = useState(initialOrbit);
   const drag = useRef({ x: 0, y: 0, ...initialOrbit });
   const [size, setSize] = useState({ w: 0, h: 0 });
-  const cube = mode === 'cube3d';
-  const active = modes.findIndex(([id]) => id === mode);
+  const modes = chartModel ? chartModes : baseModes;
+  const effMode: ScopeMode = !chartModel && mode === 'ciexy' ? 'vectorscope' : mode;
+  const cube = effMode === 'cube3d';
+  const active = Math.max(0, modes.findIndex(([id]) => id === effMode));
 
   useLayoutEffect(() => {
     const canvas = canvasRef.current!;
@@ -330,19 +470,21 @@ export function Scopes({
     ctx.font = '11px B6M, monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    if (mode === 'cube3d') {
+    if (effMode === 'ciexy') {
+      drawCieXy(ctx, w, h, chartModel, comparingOriginal, activePatch);
+    } else if (effMode === 'cube3d') {
       drawLattice3D(ctx, w, h, lut, comparingOriginal, orbit.yaw, orbit.pitch);
     } else {
       const pixels = sampleGradedGrid(source, lut, comparingOriginal);
-      if (mode === 'vectorscope') drawVectorscope(ctx, w, h, pixels);
-      else drawWaveform(ctx, w, h, pixels, mode === 'parade');
+      if (effMode === 'vectorscope') drawVectorscope(ctx, w, h, pixels);
+      else drawWaveform(ctx, w, h, pixels, effMode === 'parade');
     }
     ctx.restore();
-  }, [source, lut, comparingOriginal, mode, orbit, size, fitting]);
+  }, [source, lut, comparingOriginal, effMode, chartModel, activePatch, orbit, size, fitting]);
 
   return (
     <section className="scopes-panel" aria-label="Color scopes">
-      <div className="scope-tabs" role="group" aria-label="Scope mode" onKeyDown={(e) => {
+      <div className={`scope-tabs${chartModel ? ' has-xy' : ''}`} role="group" aria-label="Scope mode" onKeyDown={(e) => {
         if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
         e.preventDefault();
         const index = (active + (e.key === 'ArrowRight' ? 1 : -1) + modes.length) % modes.length;
@@ -351,7 +493,7 @@ export function Scopes({
       }}>
         {modes.map(([id, label]) => (
           <button type="button" key={id} className="leader" data-mode={id}
-            aria-pressed={id === mode} onClick={() => onModeChange(id)}>{label}</button>
+            aria-pressed={id === effMode} onClick={() => onModeChange(id)}>{label}</button>
         ))}
       </div>
       <div
@@ -397,7 +539,20 @@ export function Scopes({
         )}
       </div>
       <div className="scope-stats">
-        <span>{lut.size}³ · {inversionCount} {inversionCount === 1 ? 'inversion' : 'inversions'}</span>
+        <span
+          title={
+            chartModel
+              ? `Scene-linear CCM + 6-vec tetra bijective (min det ${chartModel.tetraMinDet.toFixed(3)}, 0 foldings); baked ${lut.size}³ LUT crossings: ${inversionCount}`
+              : undefined
+          }
+        >
+          {chartModel
+            ? (chartModel.srcIdt === 'srgb' || chartModel.srcIdt === 'rec709') &&
+              (chartModel.dstSpace === 'srgb' || chartModel.dstSpace === 'rec709')
+              ? `${lut.size}³ · ${inversionCount} inv · det ${chartModel.tetraMinDet.toFixed(2)}`
+              : `${lut.size}³ · det ${chartModel.tetraMinDet.toFixed(2)} · 0 folds`
+            : `${lut.size}³ · ${inversionCount} ${inversionCount === 1 ? 'inversion' : 'inversions'}`}
+        </span>
         <span>{fitting ? 'fitting…' : fitMs != null && `fit ${Math.round(fitMs)} ms`}</span>
       </div>
     </section>

@@ -1,4 +1,110 @@
-export type IdtName = 'srgb' | 'rec709' | 'apple-log' | 'slog3' | 'vlog' | 'clog3';
+export type IdtName =
+  | 'srgb'
+  | 'rec709'
+  | 'apple-log'
+  | 'slog3'
+  | 'clog2'
+  | 'clog3'
+  | 'vlog'
+  | 'logc3'
+  | 'logc4'
+  | 'redlog3g10'
+  | 'davinci-intermediate';
+
+export type ChartTargetName = 'classic-2014' | 'classic-pre2014' | 'babelcolor-avg' | 'custom';
+
+export type QuadCorners = [
+  [number, number],
+  [number, number],
+  [number, number],
+  [number, number],
+];
+
+export interface ChartPatchAudit {
+  index: number;
+  name: string;
+  srcDisplayRgb: [number, number, number];
+  correctedDisplayRgb: [number, number, number];
+  targetDisplayRgb: [number, number, number];
+  srcXy: [number, number];
+  correctedXy: [number, number];
+  targetXy: [number, number];
+  de00Before: number;
+  de00After: number;
+  clipped: boolean;
+  valid: boolean;
+}
+
+export interface ChartDetectionResult {
+  corners: QuadCorners;
+  confidence: number;
+  orientationDeg: 0 | 90 | 180 | 270;
+  method: 'auto' | 'fallback';
+}
+
+export interface ChartSolveOptions {
+  srcPatches: readonly [number, number, number][];
+  srcClipped?: readonly boolean[];
+  srcIdt?: IdtName;
+  dstSpace?: IdtName;
+  target?: ChartTargetName;
+  refPatches?: readonly [number, number, number][];
+  refClipped?: readonly boolean[];
+  refIdt?: IdtName;
+  useTetra?: boolean;
+  toneLock?: boolean;
+  highlightRolloff?: boolean;
+  regularization?: number;
+  strength?: number;
+  size?: LutSize;
+  title?: string;
+  trim?: ColoristTrim;
+}
+
+export interface ChartMatchModel {
+  srcIdt: IdtName;
+  dstSpace: IdtName;
+  target: ChartTargetName;
+  highlightRolloff: boolean;
+  strength: number;
+  blackOffset: number;
+  toneGamma: number;
+  exposureEv: number;
+  exposureGain: number;
+  wbGains: [number, number, number];
+  ccm: [
+    number, number, number,
+    number, number, number,
+    number, number, number,
+  ];
+  useTetra: boolean;
+  /** 6 cube vertices: [red, grn, blu, cyn, mag, yel], each [r, g, b]. */
+  tetraCorners: [
+    [number, number, number],
+    [number, number, number],
+    [number, number, number],
+    [number, number, number],
+    [number, number, number],
+    [number, number, number],
+  ];
+  tetraMinDet: number;
+  ccmDet: number;
+  meanDe00Before: number;
+  meanDe00After: number;
+  maxDe00Before: number;
+  maxDe00After: number;
+  skinDe00Before: number;
+  skinDe00After: number;
+  neutralDe00Before: number;
+  neutralDe00After: number;
+  clippedIndices: number[];
+  patches: ChartPatchAudit[];
+}
+
+export interface ChartMatchResult {
+  model: ChartMatchModel;
+  lut: Lut3D;
+}
 
 export type TransferMode = 'balanced' | 'creative';
 

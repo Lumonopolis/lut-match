@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { applyLutCpu, type ImageDataLike, type Lut3D } from 'lut-match-core';
 import type { VideoSourceTrack } from '../samples';
 import {
@@ -18,6 +18,7 @@ interface ViewportProps {
   onFitVideoFrame?: (frame: ImageDataLike) => void;
   onScopeFrame?: (frame: ImageDataLike) => void;
   getCurrentFrameRef?: MutableRefObject<(() => ImageDataLike) | null>;
+  overlay?: ReactNode;
   attribution?: string;
   look: string;
   message: string;
@@ -301,6 +302,7 @@ export function Viewport({
   onFitVideoFrame,
   onScopeFrame,
   getCurrentFrameRef,
+  overlay,
   attribution, look, message,
 }: ViewportProps) {
   const frameRef = useRef<HTMLDivElement | null>(null);
@@ -840,50 +842,52 @@ export function Viewport({
           {!comparingOriginal && splitPos < 1 && <span>Graded · {look}</span>}
         </div>
         <div ref={frameRef} id="screen" className="viewport-frame">
-          <div
-            ref={wrapRef}
-            className="viewport-canvas-wrap"
-            style={wrapStyle}
-            role="slider" aria-label="Before and after split" tabIndex={0}
-            aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(splitPos * 100)}
-            onDoubleClick={() => onSplitChange(.5)}
-            onKeyDown={e => {
-              const step = e.shiftKey ? .1 : .02;
-              const next: Record<string, number> = {
-                ArrowLeft: splitPos - step, ArrowRight: splitPos + step, Home: 0, End: 1,
-              };
-              if (next[e.key] === undefined) return;
-              e.preventDefault();
-              onSplitChange(Math.max(0, Math.min(1, next[e.key]!)));
-            }}
-            onPointerDown={(e) => {
-              if (!e.isPrimary || e.button !== 0) return;
-              draggingSplitRef.current = true;
-              e.currentTarget.setPointerCapture(e.pointerId);
-              updateSplitFromClientX(e.clientX);
-            }}
-            onPointerMove={(e) => {
-              if (!draggingSplitRef.current || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
-              updateSplitFromClientX(e.clientX);
-            }}
-            onPointerUp={(e) => {
-              draggingSplitRef.current = false;
-              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-                e.currentTarget.releasePointerCapture(e.pointerId);
-              }
-            }}
-            onPointerCancel={() => {
-              draggingSplitRef.current = false;
-            }}
-          >
-            <canvas
-              key={useCpuCanvas ? 'cpu-2d' : 'webgl'}
-              ref={canvasRef}
-              className="viewport-canvas"
-              aria-label="Color grading preview"
-            />
-            {!comparingOriginal && splitPos > 0 && splitPos < 1 &&
-              <i className="wipe" style={{ left: splitPos * 100 + '%' }} />}
+          <div className="viewport-stage-box" style={wrapStyle}>
+            <div
+              ref={wrapRef}
+              className="viewport-canvas-wrap"
+              role="slider" aria-label="Before and after split" tabIndex={0}
+              aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(splitPos * 100)}
+              onDoubleClick={() => onSplitChange(.5)}
+              onKeyDown={e => {
+                const step = e.shiftKey ? .1 : .02;
+                const next: Record<string, number> = {
+                  ArrowLeft: splitPos - step, ArrowRight: splitPos + step, Home: 0, End: 1,
+                };
+                if (next[e.key] === undefined) return;
+                e.preventDefault();
+                onSplitChange(Math.max(0, Math.min(1, next[e.key]!)));
+              }}
+              onPointerDown={(e) => {
+                if (!e.isPrimary || e.button !== 0) return;
+                draggingSplitRef.current = true;
+                e.currentTarget.setPointerCapture(e.pointerId);
+                updateSplitFromClientX(e.clientX);
+              }}
+              onPointerMove={(e) => {
+                if (!draggingSplitRef.current || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                updateSplitFromClientX(e.clientX);
+              }}
+              onPointerUp={(e) => {
+                draggingSplitRef.current = false;
+                if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                }
+              }}
+              onPointerCancel={() => {
+                draggingSplitRef.current = false;
+              }}
+            >
+              <canvas
+                key={useCpuCanvas ? 'cpu-2d' : 'webgl'}
+                ref={canvasRef}
+                className="viewport-canvas"
+                aria-label="Color grading preview"
+              />
+              {!comparingOriginal && splitPos > 0 && splitPos < 1 &&
+                <i className="wipe" style={{ left: splitPos * 100 + '%' }} />}
+            </div>
+            {overlay}
           </div>
           {draggingOver && <div className="drop-overlay">Drop image or video</div>}
         </div>

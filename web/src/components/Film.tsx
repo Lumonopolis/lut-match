@@ -115,12 +115,22 @@ export function FilmStrip<T extends Still>({ name, frames, selected, onSelect, o
   </section>;
 }
 
-export function IdtField<T extends string>({ options, value, onChange }: {
-  options: { value: T; label: string }[]; value: T; onChange: (choice: T) => void;
+export function IdtField<T extends string>({
+  options,
+  value,
+  onChange,
+  id = 'idt',
+  label = 'IDT',
+}: {
+  options: { value: T; label: string }[];
+  value: T;
+  onChange: (choice: T) => void;
+  id?: string;
+  label?: string;
 }) {
   const [open, setOpen] = useState(false);
   const field = useRef<HTMLDivElement>(null);
-  const index = options.findIndex(opt => opt.value === value);
+  const index = Math.max(0, options.findIndex(opt => opt.value === value));
   useEffect(() => {
     if (!open) return;
     field.current?.querySelector<HTMLButtonElement>('[aria-selected=true]')?.focus();
@@ -148,9 +158,10 @@ export function IdtField<T extends string>({ options, value, onChange }: {
         (cur + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
       items[next]?.focus();
     }}>
-    <button id="idt" aria-expanded={open} aria-haspopup="listbox" aria-label={'Input color space, ' + options[index]!.label}
-      onClick={() => setOpen(!open)}>IDT <span className="mono">{options[index]!.label}</span></button>
-    {open && <div role="listbox" aria-label="Input color space">
+    <button id={id} className="idt-trigger" aria-expanded={open} aria-haspopup="listbox"
+      aria-label={`${label} color space, ${options[index]!.label}`}
+      onClick={() => setOpen(!open)}>{label} <span className="mono">{options[index]!.label}</span></button>
+    {open && <div role="listbox" aria-label={`${label} color space`}>
       {options.map(o => <button role="option" tabIndex={-1} className="leader" key={o.value}
         data-idt={o.value} aria-selected={value === o.value} onClick={() => { onChange(o.value); close(); }}>{o.label}</button>)}
     </div>}

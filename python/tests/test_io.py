@@ -92,7 +92,7 @@ def test_save_cube_sanitizes_title(tmp_path: Path):
     cube_path = tmp_path / "sanitized.cube"
     save_cube(ident, cube_path, title='Bad "Title"\r\nInjected')
     lines = cube_path.read_text(encoding="utf-8").splitlines()
-    assert lines[0] == 'TITLE "Bad  Title   Injected"'
+    assert lines[0] == 'TITLE "Bad Title Injected"'
     assert lines[1] == "LUT_3D_SIZE 17"
 
 

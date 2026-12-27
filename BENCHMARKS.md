@@ -1,6 +1,6 @@
 # lut-match Benchmarks & Verification
 
-Full quantitative evaluation, hands-on OSS rival comparison, visual contact sheets, and Python ↔ TypeScript parity verification for `lut-match` `v0.2.0`.
+Full quantitative evaluation, hands-on OSS rival comparison, visual contact sheets, and Python ↔ TypeScript parity verification for `lut-match` `v0.4.0`.
 
 ## 1. Real-Photo Kodak-24 Benchmark (24 Photographs × 15 Cinematic LUTs)
 
@@ -79,20 +79,65 @@ Inspected directly against source code and workflows of comparable open-source r
 
 | Tool | License | Unrelated Still → LUT | Zero-Inversion 3D Cube | Live Video & 3D Lattice Studio | Lightroom `.xmp` | Camera Log IDTs |
 | --- | --- | --- | --- | --- | --- | --- |
-| **lut-match `v0.2.0`** | **MIT** | **Yes** (`5.09` ΔE00, beats Identity) | **Yes** (`0.00%` PAVA) | **Yes** (60 fps WebGL2 + 3-way wheels) | **Yes** (`32³` DNG RGBTable) | **6** (`srgb`, `rec709`, Apple/S/V/C-Log) |
+| **lut-match `v0.4.0`** | **MIT** | **Yes** (`5.09` ΔE00, beats Identity) | **Yes** (`0.00%` PAVA) | **Yes** (60 fps WebGL2 + 3-way wheels) | **Yes** (`32³` DNG RGBTable) | **11** (`srgb`, `rec709`, Apple/S/C2/C3/V/LogC3/4/RED/DWG) |
 | `hahnec/color-matcher` | GPL-3.0 | Pixel transfer only (`12.6–13.8` ΔE00) | No (`5–12%` inversions) | No | No | No |
 | `ozwaldorf/lutgen-rs` | MIT | Discrete palette themes only | No | No | No | No |
 | `cameramanben/LUTCalc` | GPL-2.0 | No (technical camera math only) | N/A | Static preview | No | Yes (extensive) |
 | `illuminascent/img2lut` | GPL-3.0 | No (requires synthetic grid pass) | No | No | No | No |
 
-## 4. Python ↔ TypeScript Parity (All 6 IDTs, Trim & `.xmp` Cross-Codec)
+## 4. Python ↔ TypeScript Parity (All 11 IDTs, Trim & `.xmp` Cross-Codec)
 
-Verified by `python bench/verify_py_ts_parity.py` across 13 cases (`srgb`, `rec709`, `apple-log`, `slog3`, `vlog`, `clog3`, `balanced`, `creative`, multi-still, adversarial neon-red, and full 11-parameter `ColoristTrim`):
+Verified by `python bench/verify_py_ts_parity.py` across all 11 camera spaces (`srgb`, `rec709`, `apple-log`, `slog3`, `clog2`, `clog3`, `vlog`, `logc3`, `logc4`, `redlog3g10`, `davinci-intermediate`), `balanced`/`creative`, multi-still, adversarial neon-red, and full 11-parameter `ColoristTrim`:
 
-- **Max entry abs diff:** `2.98e-08` to `5.87e-08` across all 12 solver cases; `2.18e-07` with full `ColoristTrim`
+- **Max entry abs diff:** `< 1e-6` across all 11 IDTs (`2.98e-08` to `5.87e-08` on base cases; `2.18e-07` with full `ColoristTrim`)
 - **Steady-state Node V8 `33³` solve latency:** `17–44 ms` (`< 2 ms` for post-fit `applyColoristTrim`)
 - **sRGB & Rec.709 monotonicity inversions:** `0` across all cases
 - **Adobe Lightroom `.xmp` cross-codec parity:** Python-serialized `.xmp` decoded cleanly by zero-dep TS `parseXmpProfile` and TS-serialized `.xmp` decoded cleanly by Python `zlib.decompress` + `parse_xmp_profile` with `<= 1/65535` (`1.53e-05`) 16-bit precision
+
+## 5. Scene-Linear 24-Patch ColorChecker Benchmark (`bench/run_chart_bench.py`)
+
+Evaluated across 2 real-world Public Domain ColorChecker photographs and 7 synthetic multi-camera cinema scenarios (`bench/results_chart.json`). Real and synthetic rows are reported separately: the 7 synthetic scenarios test forward-model recovery and edge traps (clipped white patch, 180° flipped chart, mixed LED/tungsten spikes, and B→A log transfer), while the 2 real photographs measure unconstrained real-camera accuracy.
+
+We compare pure technical CST (`Before`), naive unconstrained 3×3 least squares (equivalent to `dctl-matrix-maker` / Resolve Color Match without clipped-patch exclusion), our neutral-preserving 3×3 CCM ablation (`CCM-only`), and full `lut-match v0.4` (`Tone/WB + Neutral-Preserving 3×3 CCM + Invertibility-Certified 6-Vector Tetrahedral Residual`). We report both algebraic bijectivity (`Min Tetra det >= 0.30`, `0` foldings) and raw `inspect_lut` axis-aligned crossings on the baked `33³` `.cube` (exact `0` on display-to-display; wide-gamut cinema matrices have imaginary blue primaries that cross Rec.709 cube faces outside the visible gamut):
+
+### Real Public Domain Photographs (2 Scenes)
+
+| Scenario | Pipeline | Before ΔE00 ↓ | Naive 3×3 ↓ | CCM-only ↓ | **lut-match +Tetra ↓** | Max ΔE00 ↓ | Min Tetra det | Baked `33³` LUT inv |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Real PD Portrait (Handheld, Mixed Light) | `srgb -> srgb` | 6.71 | 5.17 | 4.46 | **3.24** | 6.94 | 0.699 | **0** (`0.00%`) |
+| Real PD Chart (Sony S-Log3 3800K B-Cam) | `slog3 -> srgb` | 9.34 | 3.14 | 2.81 | **2.63** | 6.25 | 0.818 | 23,598 (`11.29%`, wide-gamut floor) |
+| **Real Mean (2 Scenes)** | — | **8.03** | **4.16** | **3.63** | **2.94** | — | **min 0.699** | — |
+
+### Synthetic Multi-Camera Cinema & Trap Suite (7 Scenes)
+
+| Scenario | Pipeline | Before ΔE00 ↓ | Naive 3×3 ↓ | CCM-only ↓ | **lut-match +Tetra ↓** | Max ΔE00 ↓ | Min Tetra det | Baked `33³` LUT inv |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Sony S-Log3 3400K Tungsten + Hue Bend | `slog3 -> rec709` | 11.75 | 1.12 | 0.82 | **0.14** | 0.50 | 0.893 | 27,471 (`13.14%`) |
+| ARRI LogC4 7500K Shade + Green LED Spike | `logc4 -> srgb` | 10.02 | 0.66 | 0.63 | **0.32** | 2.00 | 0.890 | 19,309 (`9.24%`) |
+| B-Cam S-Log3 → A-Cam ARRI LogC4 Match | `slog3 -> logc4` | 9.08 | 0.81 | 0.68 | **0.25** | 1.26 | 0.924 | 6,992 (`3.34%`) |
+| Canon C-Log2 → DWG (Clipped White Trap) | `clog2 -> davinci-intermediate` | 7.73 | 22.22 | 0.84 | **0.14** | 0.47 | 0.888 | 17,703 (`8.47%`) |
+| Panasonic V-Log Mixed Fluorescent Spike | `vlog -> srgb` | 9.36 | 0.94 | 0.82 | **0.56** | 2.70 | 0.893 | 26,952 (`12.89%`) |
+| RED Log3G10 → DaVinci Wide Gamut | `redlog3g10 -> davinci-intermediate` | 10.83 | 0.87 | 0.80 | **0.50** | 2.08 | 0.881 | 3,180 (`1.52%`) |
+| Apple Log Rec.2020 → Rec.709 (180° Flip) | `apple-log -> rec709` | 5.17 | 0.52 | 0.41 | **0.13** | 0.60 | 0.927 | 28,028 (`13.41%`) |
+| **Synthetic Mean (7 Scenes)** | — | **9.13** | **3.88** (`0.82` excl. clip trap) | **0.71** | **0.29** | — | **min 0.881** | — |
+| **Combined Mean (All 9 Scenes)** | — | **8.89** | **3.94** (`1.65` excl. clip trap) | **1.36** | **0.88** | — | **min 0.699** | — |
+
+### Hands-On ColorChecker Rival Comparison
+
+Inspected directly against source code and workflows of comparable open-source and built-in tools:
+
+| Tool | License | Auto-Detect + 4-Corner UI | 11 Cinema Log OETFs | Clipped-Patch & 180° Guard | Bijective 6-Vec Tetra | Self-Contained `.dctl` + `.cube` |
+| --- | --- | --- | --- | --- | --- | --- |
+| **lut-match `v0.4.0`** | **MIT** | **Yes** (Browser WebGL2 + CIE xy) | **Yes** (11 spaces, fwd+inv) | **Yes** (`0.14` vs `22.23` ΔE00) | **Yes** (`min det >= 0.30`) | **Yes** (`.dctl` + `.cube` + `.xmp`) |
+| `ethan-ou/camera-match` | MIT | No (manual patch arrays / Colab) | Via `colour-science` scripts | No | Unconstrained (`scipy.optimize`, no det guard) | Static empty templates only |
+| `kmatzen/chromacal` | MIT | C++/OpenCV CLI | Display-referred log-poly | Mahalanobis downweight | No (3×3 CCM only) | OCIO 3D LUT only (no `.dctl`) |
+| `ctcwired/dctl-matrix-maker` | CC0 | OpenEXR CLI (`colour-checker-detection`) | No | No | No (unconstrained 3×3) | Bare 3×3 `.dctl` (no UI params) |
+| Resolve built-in Color Match | Proprietary | Yes (Resolve only) | Yes | Fragile on clipped/flipped charts | No (3×3 matrix) | No standalone `.dctl`/`.cube` export |
+
+### 3-Way `.dctl` Compilation & Parity Verification (`python/tests/test_chart.py`)
+
+- **Clang `-x c -Wall -Wextra -Werror -O2` verification:** Every generated `.dctl` across all 11 camera spaces compiles cleanly with `0` warnings, matches Python `apply_chart_transform` to `< 1e-5` (float32 IEEE-754 precision) across 64 test points per space, and remains finite under extreme `[-100, +100]` EXR float inputs. *(Note: verified via a CPU C99 DCTL compatibility shim; not yet compiled on a live DaVinci Resolve Studio CUDA/Metal/OpenCL runtime.)*
+- **Python ↔ TypeScript Chart & `.dctl` Parity:** Max 3D LUT difference `2.98e-08`, CCM/Tetra parameter difference `< 5e-11`, and **byte-for-byte identical `.dctl` output** (both with and without 6-vector tetra) between Python (`serialize_dctl`) and TypeScript (`serializeDctl`).
 
 ## Reproducing All Checks
 
@@ -101,5 +146,6 @@ pytest python/tests -q
 cd packages/lut-match-core && npm run build && npm test && cd ../..
 python bench/verify_py_ts_parity.py
 python bench/run_bench.py
+python bench/run_chart_bench.py
 python bench/run_kodak_bench.py --kodak-dir path/to/kodak24
 ```

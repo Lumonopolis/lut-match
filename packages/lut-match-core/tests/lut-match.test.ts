@@ -123,7 +123,7 @@ describe('.cube serialization and R-fastest indexing', () => {
     const lut = createIdentityLut(17, 'Test "RoundTrip"');
     const cubeText = serializeCube(lut);
     const lines = cubeText.trim().split('\n');
-    assert.equal(lines[0], 'TITLE "Test  RoundTrip"');
+    assert.equal(lines[0], 'TITLE "Test RoundTrip"');
     assert.equal(lines[1], 'LUT_3D_SIZE 17');
 
     // First entry (0,0,0), second entry must be (r=1, g=0, b=0) -> R fastest!

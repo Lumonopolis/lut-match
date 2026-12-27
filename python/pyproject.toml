@@ -4,12 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lut-match"
-version = "0.3.0"
-description = "Fit smooth, zero-inversion .cube 3D LUTs, Adobe Lightroom .xmp profiles, and HaldCLUT PNGs from reference stills"
+version = "0.4.0"
+description = "Fit smooth, zero-inversion .cube 3D LUTs, scene-linear 24-patch ColorChecker .dctl shaders, Adobe Lightroom .xmp profiles, and HaldCLUT PNGs"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
-keywords = ["color-grading", "3d-lut", "cube", "xmp", "lightroom", "haldclut", "oklab", "davinci-resolve", "ffmpeg"]
+keywords = ["color-grading", "3d-lut", "cube", "dctl", "colorchecker", "xmp", "lightroom", "haldclut", "oklab", "davinci-resolve", "ffmpeg"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",

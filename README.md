@@ -9,7 +9,7 @@ Match two cameras from a 24-patch ColorChecker or transfer the color of up to fi
 ## Try a shot match or 24-patch chart calibration
 
 1. **Shot Match (`Match`):** Select **B-Cam Shift** with a single look active, drag the white wipe to compare source and match, tap frames in the strength strip, refine in **Trim**, and inspect the transform in **3D Cube**.
-2. **24-Patch ColorChecker (`Chart`):** Open **Chart** (or pick **Portrait CC** / **Chart S-Log3** in the Source strip). The zero-ML detector locks the 4 outer corners (drag pins `1 / 6 / 19 / 24` to fine-tune, or press **Flip 180°**), linearizes published camera OETFs (`S-Log3`, `C-Log2/3`, `V-Log`, `ARRI LogC3/4`, `RED Log3G10`, `Apple Log`, `DaVinci Intermediate`, `Rec.709`, `sRGB`), solves a neutral-preserving 3×3 CCM + invertibility-certified 6-vector tetrahedral residual, and plots all 24 patches on the **CIE xy** CRT scope and split-chip audit wall.
+2. **24-Patch ColorChecker (`Chart`):** Open **Chart** (or pick **Portrait CC** / **Chart S-Log3** in the Source strip). The detector locks the 4 outer corners (drag pins `1 / 6 / 19 / 24` or press **Flip 180°**), linearizes the camera OETF across 11 published spaces, solves a neutral-preserving 3×3 CCM + bijective 6-vector tetrahedral residual, and plots all 24 patches on the **CIE xy** scope and split-chip audit wall.
 3. **Export:** Download a Resolve Studio **`.dctl`** (with live Strength, Exposure Trim, WB Mix, CCM Mix, and 6-Vec Tetra sliders), **`.cube`** (17³, 33³, or 65³), Lightroom/ACR **`.xmp`**, HaldCLUT PNG, or graded frame PNG.
 
 For your own footage, use **Load** at the end of the Source strip. Scrub a video to a representative frame and select **Fit this frame**, or drop a ColorChecker slate into **Chart**.
@@ -69,7 +69,8 @@ const cube = serializeCube(lut);
 
 | Workflow | `lut-match` ΔE00 ↓ | No-op / CST-only ↓ | Strongest baseline ↓ | Structural Guarantee |
 | --- | ---: | ---: | ---: | ---: |
-| 24-Patch ColorChecker — Real PD charts (2 scenes) | **2.94** | 8.03 | 4.16 (unconstrained 3×3) | `min det >= 0.70`, `0` folds (`0` inv on sRGB) |
+| 24-Patch ColorChecker — Real PD photograph (*Portrait CC*) | **3.24** | 6.71 | 5.17 (unconstrained 3×3) | `det 0.70`, `0` folds, **0.00%** inv |
+| 24-Patch ColorChecker — Simulated S-Log3 encode of PD chart | **2.63** | 9.34 | 3.14 (unconstrained 3×3) | `det 0.82`, `0` folds |
 | 24-Patch ColorChecker — Synthetic cinema suite (7 scenes) | **0.29** | 9.13 | 0.82 excl. / 3.88 incl. clip trap | `min det >= 0.88`, `0` folds |
 | Paired look recovery (Kodak-24) | **1.43** | 5.99 | 1.50 (`mkl_oklab`) | **0.00%** inversions |
 | 5-still look transfer (Kodak-24) | **4.16** | 6.10 | 7.19 (`reinhard_lab`) | **0.00%** inversions |
@@ -81,6 +82,6 @@ See the full [benchmarks, rival teardown, and solver parity results](BENCHMARKS.
 
 Global 3D LUTs and scene-linear CCM/tetrahedral matrices cannot reproduce spatial optics (grain, halation, vignetting, uneven chart illumination gradients). For ColorChecker Video/Passport Video targets, use **B→A Cam** mode to match two camera charts directly in scene-linear space (X-Rite does not publish public CIE Lab CGATS tables for the Video-side chips). Exported `.dctl` shaders are verified with `clang -Wall -Wextra -Werror` C99 compilation and numerical parity across all 11 spaces (including extreme HDR float bounds), though they have not yet been compiled on a live DaVinci Resolve Studio GPU runtime.
 
-The Studio and showcase use graded excerpts from *Tears of Steel* by the Blender Foundation ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)) and public-domain ColorChecker photographs from Wikimedia Commons (Richard F. Lyon's *Gretag-Macbeth ColorChecker* and *ColorChecker100423*). See [sample credits and adaptations](web/public/samples/ATTRIBUTION.md). The Studio bundles [B612 and B612 Mono under the SIL Open Font License](web/public/fonts/b612-OFL.txt).
+The Studio and showcase use graded excerpts from *Tears of Steel* by the Blender Foundation ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)) and public-domain ColorChecker photographs from Wikimedia Commons (Richard F. Lyon's *Gretag-Macbeth ColorChecker* as a native sRGB photograph, and *ColorChecker100423* re-encoded through a simulated 3800K Sony S-Log3 sensor curve). The B-camera color shift and `Chart S-Log3` log encode are simulated. See [sample credits and adaptations](web/public/samples/ATTRIBUTION.md). The Studio bundles [B612 and B612 Mono under the SIL Open Font License](web/public/fonts/b612-OFL.txt).
 
 MIT — [LICENSE](LICENSE).

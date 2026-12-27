@@ -25,7 +25,7 @@
   "scenarios": [
     {
       "scenario": "Real PD Portrait (Handheld, Mixed Light)",
-      "kind": "real",
+      "kind": "real_native",
       "pipeline": "srgb -> srgb",
       "detect_conf": 1.0,
       "before_de00": 6.71,
@@ -38,11 +38,11 @@
       "lut_inversions": 0,
       "lut_inversion_rate": 0.0,
       "lut_clipping_fraction": 0.0083,
-      "solve_ms": 513.7
+      "solve_ms": 430.3
     },
     {
-      "scenario": "Real PD Chart (Sony S-Log3 3800K B-Cam)",
-      "kind": "real",
+      "scenario": "PD Chart w/ Simulated Sony S-Log3 3800K Encode",
+      "kind": "real_pd_sim_log",
       "pipeline": "slog3 -> srgb",
       "detect_conf": 0.9805,
       "before_de00": 9.34,
@@ -55,7 +55,7 @@
       "lut_inversions": 23598,
       "lut_inversion_rate": 0.11286,
       "lut_clipping_fraction": 0.9278,
-      "solve_ms": 460.3
+      "solve_ms": 525.3
     },
     {
       "scenario": "Sony S-Log3 3400K Tungsten + Hue Bend",
@@ -72,7 +72,7 @@
       "lut_inversions": 27471,
       "lut_inversion_rate": 0.13138,
       "lut_clipping_fraction": 0.9353,
-      "solve_ms": 38.0
+      "solve_ms": 42.1
     },
     {
       "scenario": "ARRI LogC4 7500K Shade + Green LED Spike",
@@ -89,7 +89,7 @@
       "lut_inversions": 19309,
       "lut_inversion_rate": 0.09235,
       "lut_clipping_fraction": 0.9577,
-      "solve_ms": 34.3
+      "solve_ms": 74.4
     },
     {
       "scenario": "B-Cam S-Log3 -> A-Cam ARRI LogC4 Match",
@@ -106,7 +106,7 @@
       "lut_inversions": 6992,
       "lut_inversion_rate": 0.03344,
       "lut_clipping_fraction": 0.2398,
-      "solve_ms": 42.0
+      "solve_ms": 31.6
     },
     {
       "scenario": "Canon C-Log2 -> DWG (Clipped White Trap!)",
@@ -123,7 +123,7 @@
       "lut_inversions": 17703,
       "lut_inversion_rate": 0.08467,
       "lut_clipping_fraction": 0.518,
-      "solve_ms": 49.9
+      "solve_ms": 32.2
     },
     {
       "scenario": "Panasonic V-Log Mixed Fluorescent Spike",
@@ -140,7 +140,7 @@
       "lut_inversions": 26952,
       "lut_inversion_rate": 0.1289,
       "lut_clipping_fraction": 0.9299,
-      "solve_ms": 45.7
+      "solve_ms": 99.2
     },
     {
       "scenario": "RED Log3G10 -> DaVinci Wide Gamut",
@@ -157,7 +157,7 @@
       "lut_inversions": 3180,
       "lut_inversion_rate": 0.01521,
       "lut_clipping_fraction": 0.6984,
-      "solve_ms": 33.2
+      "solve_ms": 46.3
     },
     {
       "scenario": "Apple Log Rec.2020 -> Rec.709 (180\u00b0 Flip)",
@@ -174,7 +174,7 @@
       "lut_inversions": 28028,
       "lut_inversion_rate": 0.13405,
       "lut_clipping_fraction": 0.8227,
-      "solve_ms": 342.3
+      "solve_ms": 435.9
     }
   ]
 }

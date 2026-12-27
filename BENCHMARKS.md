@@ -96,17 +96,17 @@ Verified by `python bench/verify_py_ts_parity.py` across all 11 camera spaces (`
 
 ## 5. Scene-Linear 24-Patch ColorChecker Benchmark (`bench/run_chart_bench.py`)
 
-Evaluated across 2 real-world Public Domain ColorChecker photographs and 7 synthetic multi-camera cinema scenarios (`bench/results_chart.json`). Real and synthetic rows are reported separately: the 7 synthetic scenarios test forward-model recovery and edge traps (clipped white patch, 180° flipped chart, mixed LED/tungsten spikes, and B→A log transfer), while the 2 real photographs measure unconstrained real-camera accuracy.
+Evaluated across 1 native real-camera Public Domain ColorChecker photograph (*Portrait CC*), 1 PD ColorChecker photograph re-encoded through a simulated 3800K Sony S-Log3 sensor model (*Chart S-Log3*), and 7 synthetic multi-camera cinema patch scenarios (`bench/results_chart.json`). Each category is labeled explicitly: the 7 synthetic scenarios test forward-model recovery and edge traps (clipped white patch, 180° flipped chart, mixed LED/tungsten spikes, and B→A log transfer), *Chart S-Log3* tests full auto-detection + scene-linear Log decoding on real chart geometry under a simulated S-Log3 encode, and *Portrait CC* measures unconstrained real-camera accuracy.
 
 We compare pure technical CST (`Before`), naive unconstrained 3×3 least squares (equivalent to `dctl-matrix-maker` / Resolve Color Match without clipped-patch exclusion), our neutral-preserving 3×3 CCM ablation (`CCM-only`), and full `lut-match v0.4` (`Tone/WB + Neutral-Preserving 3×3 CCM + Invertibility-Certified 6-Vector Tetrahedral Residual`). We report both algebraic bijectivity (`Min Tetra det >= 0.30`, `0` foldings) and raw `inspect_lut` axis-aligned crossings on the baked `33³` `.cube` (exact `0` on display-to-display; wide-gamut cinema matrices have imaginary blue primaries that cross Rec.709 cube faces outside the visible gamut):
 
-### Real Public Domain Photographs (2 Scenes)
+### Public Domain Photograph & Simulated S-Log3 Encode of PD Chart (2 Image Scenes)
 
 | Scenario | Pipeline | Before ΔE00 ↓ | Naive 3×3 ↓ | CCM-only ↓ | **lut-match +Tetra ↓** | Max ΔE00 ↓ | Min Tetra det | Baked `33³` LUT inv |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Real PD Portrait (Handheld, Mixed Light) | `srgb -> srgb` | 6.71 | 5.17 | 4.46 | **3.24** | 6.94 | 0.699 | **0** (`0.00%`) |
-| Real PD Chart (Sony S-Log3 3800K B-Cam) | `slog3 -> srgb` | 9.34 | 3.14 | 2.81 | **2.63** | 6.25 | 0.818 | 23,598 (`11.29%`, wide-gamut floor) |
-| **Real Mean (2 Scenes)** | — | **8.03** | **4.16** | **3.63** | **2.94** | — | **min 0.699** | — |
+| Real PD Portrait (Native Handheld, Mixed Light) | `srgb -> srgb` | 6.71 | 5.17 | 4.46 | **3.24** | 6.94 | 0.699 | **0** (`0.00%`) |
+| PD Chart w/ Simulated Sony S-Log3 3800K Encode | `slog3 -> srgb` | 9.34 | 3.14 | 2.81 | **2.63** | 6.25 | 0.818 | 23,598 (`11.29%`, wide-gamut floor) |
+| **PD Image Mean (2 Scenes)** | — | **8.03** | **4.16** | **3.63** | **2.94** | — | **min 0.699** | — |
 
 ### Synthetic Multi-Camera Cinema & Trap Suite (7 Scenes)
 

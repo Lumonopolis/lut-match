@@ -857,26 +857,30 @@ export function App() {
       <section className="projection" aria-label="Grading room">
         <header>
           <h1>lut-match</h1>
-          <button className="leader" id="bypass" aria-pressed={showOriginal} title="Show source (hold backslash)"
-            onClick={() => setComparingOriginal(v => !v)}>Source</button>
-          <button className="leader" id="wipe" aria-pressed={splitActive && !showOriginal}
-            onClick={toggleSplitView}>Wipe</button>
-          <button className="leader" id="scopes" aria-pressed={showScopes}
-            onClick={() => setShowScopes(v => !v)}>Scopes</button>
-          {workflow === 'chart' ? (
-            <button
-              className="leader"
-              id="quick-dctl"
-              disabled={!chartResult}
-              title={trimDirty ? 'Exports pure scene-linear calibration (excludes Trim)' : 'Export DaVinci Resolve Studio .dctl'}
-              onClick={handleDownloadDctl}
-            >
-              {trimDirty ? '.dctl*' : '.dctl'}
-            </button>
-          ) : (
-            <button className="leader" id="quick-xmp" disabled={busy} onClick={handleDownloadXmp}>.xmp</button>
-          )}
-          <button className="leader primary" id="quick-cube" disabled={busy} onClick={handleDownloadCube}>.cube {gridSize}³</button>
+          <div className="header-views" role="group" aria-label="Viewport modes">
+            <button className="leader" id="bypass" aria-pressed={showOriginal} title="Show source (hold backslash)"
+              onClick={() => setComparingOriginal(v => !v)}>Source</button>
+            <button className="leader" id="wipe" aria-pressed={splitActive && !showOriginal}
+              onClick={toggleSplitView}>Wipe</button>
+            <button className="leader" id="scopes" aria-pressed={showScopes}
+              onClick={() => setShowScopes(v => !v)}>Scopes</button>
+          </div>
+          <div className="header-exports" role="group" aria-label="Quick exports">
+            {workflow === 'chart' ? (
+              <button
+                className="leader"
+                id="quick-dctl"
+                disabled={!chartResult}
+                title={trimDirty ? 'Exports pure scene-linear calibration (excludes Trim)' : 'Export DaVinci Resolve Studio .dctl'}
+                onClick={handleDownloadDctl}
+              >
+                {trimDirty ? '.dctl*' : '.dctl'}
+              </button>
+            ) : (
+              <button className="leader" id="quick-xmp" disabled={busy} onClick={handleDownloadXmp}>.xmp</button>
+            )}
+            <button className="leader primary" id="quick-cube" disabled={busy} onClick={handleDownloadCube}>.cube {gridSize}³</button>
+          </div>
         </header>
         <Viewport
           source={sourceAsset.image}

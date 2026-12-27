@@ -38,7 +38,7 @@ export interface SampleSpec {
 const BASE = import.meta.env.BASE_URL ?? '/';
 const TOS_ATTRIBUTION = 'Tears of Steel · Blender Foundation · CC BY 3.0';
 const LYON_ATTRIBUTION = 'Gretag-Macbeth ColorChecker · Richard F. Lyon · Public Domain';
-const CC_SLOG_ATTRIBUTION = 'ColorChecker100423 · Wikimedia Commons · Public Domain (S-Log3)';
+const CC_SLOG_ATTRIBUTION = 'ColorChecker100423 (PD, Wikimedia) · simulated Sony S-Log3 encode';
 
 function assetUrl(relPath: string): string {
   return `${BASE.replace(/\/$/, '')}/${relPath.replace(/^\//, '')}`;

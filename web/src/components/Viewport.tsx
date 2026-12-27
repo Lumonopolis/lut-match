@@ -891,10 +891,17 @@ export function Viewport({
           </div>
           {draggingOver && <div className="drop-overlay">Drop image or video</div>}
         </div>
-        <div className="credit">{attribution}</div>
+        <div className="credit">
+          <span>{attribution}</span>
+          {!isVideo && (
+            <output id="message" className="mono still-message" aria-live="polite" title={message}>
+              {message}
+            </output>
+          )}
+        </div>
       </div>
-      <div className="transport" role="region" aria-label="Playback">
-        {isVideo && <>
+      {isVideo && (
+        <div className="transport" role="region" aria-label="Playback">
           <button className="leader" id="play" aria-pressed={playing} aria-label={playing ? 'Pause video' : 'Play video'}
             disabled={!videoReady} title="Play or pause (Space)" onClick={togglePlay}>
             {playing ? <PauseIcon /> : <PlayIcon />}
@@ -904,39 +911,39 @@ export function Viewport({
           </span>
           <button className="leader" id="loop" aria-label="Loop video" aria-pressed={looping}
             onClick={() => setLooping(v => !v)}><LoopIcon /></button>
-        </>}
-        <div className="transport-film">
-          {isVideo && <div id="scrub" role="slider" aria-label="Video timeline" tabIndex={0}
-            aria-valuemin={0} aria-valuemax={duration} aria-valuenow={Math.min(currentTime, duration)}
-            aria-valuetext={formatTimecode(currentTime)}
-            onPointerDown={e => {
-              if (e.isPrimary && e.button === 0) {
-                e.currentTarget.setPointerCapture(e.pointerId);
-                scrub(e);
-              }
-            }}
-            onPointerMove={e => { if (e.currentTarget.hasPointerCapture(e.pointerId)) scrub(e); }}
-            onKeyDown={e => {
-              const step = e.shiftKey ? 1 : .02;
-              const next: Record<string, number> = {
-                ArrowRight: currentTime + step, ArrowLeft: currentTime - step, Home: 0, End: duration,
-              };
-              if (next[e.key] === undefined) return;
-              e.preventDefault();
-              seek(next[e.key]!);
-            }}>
-            <i className="progress" style={{ width: (duration ? currentTime / duration * 100 : 0) + '%' }}>
-              <i className="cue" />
-            </i>
-          </div>}
-          <output id="message" className="mono" aria-live="polite" title={message}>{message}</output>
+          <div className="transport-film">
+            <div id="scrub" role="slider" aria-label="Video timeline" tabIndex={0}
+              aria-valuemin={0} aria-valuemax={duration} aria-valuenow={Math.min(currentTime, duration)}
+              aria-valuetext={formatTimecode(currentTime)}
+              onPointerDown={e => {
+                if (e.isPrimary && e.button === 0) {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  scrub(e);
+                }
+              }}
+              onPointerMove={e => { if (e.currentTarget.hasPointerCapture(e.pointerId)) scrub(e); }}
+              onKeyDown={e => {
+                const step = e.shiftKey ? 1 : .02;
+                const next: Record<string, number> = {
+                  ArrowRight: currentTime + step, ArrowLeft: currentTime - step, Home: 0, End: duration,
+                };
+                if (next[e.key] === undefined) return;
+                e.preventDefault();
+                seek(next[e.key]!);
+              }}>
+              <i className="progress" style={{ width: (duration ? currentTime / duration * 100 : 0) + '%' }}>
+                <i className="cue" />
+              </i>
+            </div>
+            <output id="message" className="mono" aria-live="polite" title={message}>{message}</output>
+          </div>
+          {onFitVideoFrame && <button id="fit" className="leader" disabled={!videoReady}
+            onClick={() => {
+              const frame = captureVideoImage(960);
+              if (frame) onFitVideoFrame(frame);
+            }}>Fit this frame</button>}
         </div>
-        {isVideo && onFitVideoFrame && <button id="fit" className="leader" disabled={!videoReady}
-          onClick={() => {
-            const frame = captureVideoImage(960);
-            if (frame) onFitVideoFrame(frame);
-          }}>Fit this frame</button>}
-      </div>
+      )}
     </div>
   );
 }

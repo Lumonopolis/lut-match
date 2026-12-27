@@ -141,7 +141,7 @@ def run_benchmarks() -> dict[str, object]:
     rows.append(
         {
             "scenario": "Real PD Portrait (Handheld, Mixed Light)",
-            "kind": "real",
+            "kind": "real_native",
             "pipeline": "srgb -> srgb",
             "detect_conf": det_lyon["confidence"],
             "before_de00": round(m_lyon.mean_de00_before, 2),
@@ -169,8 +169,8 @@ def run_benchmarks() -> dict[str, object]:
     insp_slog = inspect_lut(lut_slog)
     rows.append(
         {
-            "scenario": "Real PD Chart (Sony S-Log3 3800K B-Cam)",
-            "kind": "real",
+            "scenario": "PD Chart w/ Simulated Sony S-Log3 3800K Encode",
+            "kind": "real_pd_sim_log",
             "pipeline": "slog3 -> srgb",
             "detect_conf": det_slog["confidence"],
             "before_de00": round(m_slog.mean_de00_before, 2),
@@ -343,7 +343,7 @@ def run_benchmarks() -> dict[str, object]:
             }
         )
 
-    real_rows = [r for r in rows if r["kind"] == "real"]
+    real_rows = [r for r in rows if r["kind"] in ("real_native", "real_pd_sim_log")]
     synth_rows = [r for r in rows if r["kind"] == "synthetic"]
     synth_no_trap = [r for r in synth_rows if "Clipped White" not in r["scenario"]]
     all_no_trap = [r for r in rows if "Clipped White" not in r["scenario"]]

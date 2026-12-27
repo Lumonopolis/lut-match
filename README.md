@@ -36,7 +36,7 @@ lut-match batch --lut print.cube --in-dir ./stills --out-dir ./graded --suffix _
 ```
 
 ```ts
-// Download lut-match-core-0.3.0.tgz from GitHub Releases: npm install ./lut-match-core-0.3.0.tgz
+// npm install lut-match-core
 import { applyColoristTrim, fitLut, serializeCube, serializeXmpProfile } from 'lut-match-core';
 
 const base = fitLut({ source, references: [refStill], size: 33, mode: 'balanced', skinProtect: 0.5 });

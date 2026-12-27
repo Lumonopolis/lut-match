@@ -10,7 +10,7 @@
 - [README (Raw Markdown)](https://raw.githubusercontent.com/Lumonopolis/lut-match/main/README.md): Overview and quickstart.
 - [Benchmarks (Raw Markdown)](https://raw.githubusercontent.com/Lumonopolis/lut-match/main/BENCHMARKS.md): Kodak-24 real-photo evaluation (including Kodak photos encoded as S-Log3), synthetic suite, rival comparison, and Python/TS parity.
 - [PyPI (`lut-match` v0.3.0)](https://pypi.org/project/lut-match/): `pip install lut-match`
-- [TypeScript core (`lut-match-core` v0.3.0)](https://github.com/Lumonopolis/lut-match/releases): Download `lut-match-core-0.3.0.tgz` from GitHub Releases (`npm` currently hosts `0.1.0`).
+- [npm (`lut-match-core` v0.3.0)](https://www.npmjs.com/package/lut-match-core): `npm install lut-match-core`
 
 ## Key Capabilities & Constraints
 

@@ -7,10 +7,8 @@ Zero-dependency TypeScript/JavaScript solver for fitting smooth Adobe `.cube` 3D
 
 ## Install
 
-Download `lut-match-core-0.3.0.tgz` from [GitHub Releases](https://github.com/Lumonopolis/lut-match/releases):
-
 ```bash
-npm install ./lut-match-core-0.3.0.tgz
+npm install lut-match-core
 ```
 
 ## Usage
